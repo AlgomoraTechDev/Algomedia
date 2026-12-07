@@ -145,8 +145,9 @@ export default function LoginForm({
           <div className="notice" role="status">
             <strong>Google sign-in setup is required.</strong>
             <span>
-              Add the Firebase web app configuration to <code>.env.local</code>
-              to enable Google sign-in.
+              Add the Firebase web app values to <code>.env.local</code> locally
+              or to Vercel Project Settings &gt; Environment Variables, then
+              redeploy.
             </span>
           </div>
         )}
