@@ -58,7 +58,7 @@ Open `http://localhost:3000`. Sign in, connect an Instagram account, choose that
 | `NEXT_PUBLIC_GOOGLE_APP_ID` | Google Cloud project number for Picker | Yes |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth web client secret for Drive refresh access | No |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase service access | No |
-| `TOKEN_ENCRYPTION_KEY` | Base64-encoded 32-byte encryption key for stored OAuth tokens | Yes |
+| `TOKEN_ENCRYPTION_KEY` | Base64-encoded 32-byte encryption key for stored OAuth tokens | No |
 | `CRON_SECRET` | Bearer secret for the scheduled publishing endpoint | No |
 | `APP_URL` | Application origin used for OAuth callbacks | No |
 | `META_APP_ID` | Meta developer app ID | Used server-side |
