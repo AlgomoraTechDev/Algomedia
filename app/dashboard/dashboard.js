@@ -17,7 +17,7 @@ const OAUTH_ERRORS = {
   "meta-no-instagram": "No Instagram professional account was shared. Select an Instagram account in Meta's login flow.",
   "meta-storage": "Instagram was authorized, but Algomedia could not save the account. Check Vercel function logs and Supabase configuration.",
   "meta-profile": "Could not read the Instagram professional account profile.",
-  "google-config": "Add the Google OAuth client ID and secret to the environment.",
+  "google-config": "Set NEXT_PUBLIC_GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel Project Settings > Environment Variables, then redeploy.",
   "google-state": "Google Drive authorization expired. Please connect Drive again.",
   "google-oauth": "Google Drive authorization was cancelled or failed.",
   "google-token": "Google could not issue a Drive access token.",

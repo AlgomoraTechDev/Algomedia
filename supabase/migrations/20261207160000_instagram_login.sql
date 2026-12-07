@@ -12,3 +12,5 @@ alter table public.instagram_account_secrets
 
 alter table public.instagram_account_secrets
   add column if not exists instagram_access_token_encrypted text;
+
+notify pgrst, 'reload schema';
