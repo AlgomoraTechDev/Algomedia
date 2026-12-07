@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getCurrentUser } from "../../../../lib/auth/server";
-import {
-  assertTokenEncryptionConfigured,
-  encryptToken,
-} from "../../../../lib/crypto/tokens";
+import { encryptToken } from "../../../../lib/crypto/tokens";
 import { getMetaApiVersion, metaGet } from "../../../../lib/meta/graph";
 import {
   getAppUrl,
@@ -42,13 +39,6 @@ export async function GET(request) {
   const code = requestUrl.searchParams.get("code");
   if (!code) return redirectWithError(response, request, "meta-oauth");
 
-  try {
-    assertTokenEncryptionConfigured();
-  } catch (error) {
-    console.error("Instagram token storage is not configured.", error.message);
-    return redirectWithError(response, request, "meta-storage-config");
-  }
-
   const version = getMetaApiVersion();
   const tokenUrl = new URL(
     `https://graph.facebook.com/${version}/oauth/access_token`,
@@ -60,8 +50,16 @@ export async function GET(request) {
     code,
   }).toString();
 
-  const tokenResponse = await fetch(tokenUrl, { cache: "no-store" });
-  const tokenResult = await tokenResponse.json();
+  let tokenResponse;
+  let tokenResult;
+  try {
+    tokenResponse = await fetch(tokenUrl, { cache: "no-store" });
+    tokenResult = await tokenResponse.json();
+  } catch (error) {
+    logCallbackError("Meta OAuth token exchange request failed.", error);
+    return redirectWithError(response, request, "meta-token");
+  }
+
   if (!tokenResponse.ok || !tokenResult.access_token) {
     console.error("Meta OAuth token exchange failed.", {
       status: tokenResponse.status,
@@ -76,20 +74,41 @@ export async function GET(request) {
   }
 
   const accessToken = tokenResult.access_token;
-  const business = await metaGet("/me", accessToken, {
-    fields: "client_business_id",
-  });
+  let business;
+  try {
+    business = await metaGet("/me", accessToken, {
+      fields: "client_business_id",
+    });
+  } catch (error) {
+    logCallbackError("Meta OAuth business lookup failed.", error);
+    return redirectWithError(response, request, "meta-business-lookup");
+  }
+
   const businessId = business.client_business_id;
   if (!businessId) {
     return redirectWithError(response, request, "meta-business");
   }
 
-  const linkedAccounts = await getAssignedInstagramAccounts(accessToken);
+  let linkedAccounts;
+  try {
+    linkedAccounts = await getAssignedInstagramAccounts(accessToken);
+  } catch (error) {
+    logCallbackError("Meta OAuth Instagram account lookup failed.", error);
+    return redirectWithError(response, request, "meta-account-lookup");
+  }
+
   if (linkedAccounts.length === 0) {
     return redirectWithError(response, request, "meta-no-instagram");
   }
 
-  const supabase = createAdminClient();
+  let supabase;
+  try {
+    supabase = createAdminClient();
+  } catch (error) {
+    logCallbackError("Instagram account storage is not configured.", error);
+    return redirectWithError(response, request, "meta-storage");
+  }
+
   const expiresAt = tokenResult.expires_in
     ? new Date(Date.now() + tokenResult.expires_in * 1000).toISOString()
     : null;
@@ -112,20 +131,34 @@ export async function GET(request) {
       .select("id")
       .single();
 
-    if (accountError) throw accountError;
+    if (accountError) {
+      logCallbackError("Instagram account record could not be saved.", accountError);
+      return redirectWithError(response, request, "meta-storage");
+    }
+
+    let encryptedToken;
+    try {
+      encryptedToken = encryptToken(accessToken);
+    } catch (error) {
+      logCallbackError("Instagram access token could not be encrypted.", error);
+      return redirectWithError(response, request, "meta-storage-config");
+    }
 
     const { error: secretError } = await supabase
       .from("instagram_account_secrets")
       .upsert(
         {
           account_id: account.id,
-          instagram_access_token_encrypted: encryptToken(accessToken),
+          instagram_access_token_encrypted: encryptedToken,
           expires_at: expiresAt,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "account_id" },
       );
-    if (secretError) throw secretError;
+    if (secretError) {
+      logCallbackError("Instagram access token could not be saved.", secretError);
+      return redirectWithError(response, request, "meta-storage");
+    }
   }
 
   return response;
@@ -169,4 +202,13 @@ function redirectWithError(response, request, reason) {
     errorResponse.cookies.set(cookie),
   );
   return errorResponse;
+}
+
+function logCallbackError(message, error) {
+  console.error(message, {
+    error: error instanceof Error ? error.message : "Unexpected callback error.",
+    code: error?.code,
+    details: error?.details,
+    hint: error?.hint,
+  });
 }
