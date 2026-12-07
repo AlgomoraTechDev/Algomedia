@@ -1,27 +1,78 @@
 # Algomedia
 
-Algomedia is a Next.js application for Vercel. It includes Supabase email/password and Google authentication, a protected dashboard, and a Google Drive Picker for selecting a video. Video selection is currently browser-only; this version does not download, upload, schedule, or publish the video.
+Algomedia is a Next.js application for managing scheduled Instagram Reels from Google Drive. Supabase provides email/password authentication, application sessions, database access, and scheduled-post storage. Firebase is used only for the Google sign-in step; its Google ID token is exchanged for a Supabase session.
 
-## Run locally
+Each connected Instagram professional account can have its own Google Drive folder, A-Z video queue, caption, daily posting times, time zone, status, and publishing history. Supabase Cron calls the Vercel publishing endpoint to process due posts.
 
-1. Create a Supabase project and copy its project URL and publishable key into `.env.local` as `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-2. In Supabase Authentication settings, enable email/password and Google sign-in. Configure Google as an OAuth provider in Supabase; add Supabase's callback URL to the Google OAuth client's authorized redirect URIs.
-3. Add `http://localhost:3000/auth/callback` to the Supabase project's allowed redirect URLs. If email confirmation is enabled, new users must confirm their email before signing in.
-4. Create a Google Cloud project for the Drive Picker and enable the Google Picker API and Google Drive API.
-5. Create a Google API key, an OAuth 2.0 web client ID, and note the project number (used as the Picker app ID). Add `http://localhost:3000` as an authorized JavaScript origin for the OAuth client. Restrict the API key to the Google Picker API and your expected origins.
-6. Add the Drive values to `.env.local`:
-   - `NEXT_PUBLIC_GOOGLE_CLIENT_ID`: OAuth 2.0 web client ID used for Drive access
-   - `NEXT_PUBLIC_GOOGLE_API_KEY`: Google API key
-   - `NEXT_PUBLIC_GOOGLE_APP_ID`: numeric Google Cloud project number
-7. Install and start:
+## Requirements
+
+- Node.js and npm
+- A Supabase project
+- A Firebase project with Google Authentication enabled
+- A Google Cloud project with the Google Drive API and Google Picker API enabled
+- A Meta developer app configured for Instagram API with Unified Login, and an Instagram professional account
+- A Vercel project for production hosting
+
+## Local setup
+
+1. Copy `.env.example` to `.env.local` and fill in the values described below. Keep `.env.local` private and never commit it.
+2. In Supabase, enable Email and Google under **Authentication > Providers**. The Google provider must be enabled because Firebase's Google ID token is exchanged for a Supabase session. Set the Supabase project's allowed redirect URLs for localhost and the production domain.
+3. In Firebase, enable Google under **Authentication > Sign-in method**, add `localhost` and your production domain under **Authorized domains**, and copy the Firebase web app settings into the matching `NEXT_PUBLIC_FIREBASE_*` variables.
+4. In Google Cloud:
+   - Enable **Google Drive API** and **Google Picker API**.
+   - Create a **Web application** OAuth client. Add `http://localhost:3000` as an authorized JavaScript origin. Add these authorized redirect URIs: `http://localhost:3000/api/drive/callback`, `https://<firebase-project-id>.firebaseapp.com/__/auth/handler`, and `https://<supabase-project-ref>.supabase.co/auth/v1/callback`. Add the production Drive callback and production app origin when deploying.
+   - Use this OAuth client's ID and secret in Firebase, Supabase's Google provider, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET`.
+   - Create an API key restricted to the Google Picker API and your local/production website origins. Set it as `NEXT_PUBLIC_GOOGLE_API_KEY`.
+   - Set `NEXT_PUBLIC_GOOGLE_APP_ID` to the Google Cloud project number.
+   - If the OAuth consent screen is in Testing mode, Google's refresh tokens for external users can expire after seven days. Move the app to an appropriate production/publishing status before relying on unattended Drive access.
+5. In Meta for Developers, select a **Business** app configured with **Instagram API with Unified Login**:
+   - Create a configuration with `instagram_basic` and `instagram_content_publish`, and choose the Instagram professional-account asset. Do not request Facebook Pages or ad accounts for this workflow.
+   - Register the HTTPS callback URL `https://<your-domain>/api/meta/callback` in the configuration. For local testing, use an HTTPS tunnel and set `APP_URL` to that tunnel origin; Meta does not accept `http://localhost` here.
+   - Set `META_APP_ID`, `META_APP_SECRET`, and `META_LOGIN_CONFIG_ID`. The Meta App ID and App Secret are under **App settings > Basic**. The Configuration ID appears in the selected Unified Login configuration.
+   - Unified Login lets each user choose Instagram or Facebook login; users do not need a Facebook account or Page if they choose Instagram. They must have an Instagram **Business** or **Creator** account and access to a business portfolio. Meta requires Advanced Access and app review before users outside the app's roles can connect.
+6. Apply [the initial Supabase migration](./supabase/migrations/20261207143000_social_publishing.sql), then [the Unified Login schema migration](./supabase/migrations/20261207160000_instagram_login.sql), in the Supabase SQL Editor. The first creates the account/queue tables, access policies, private media bucket, and queue-claim function; the second makes Page IDs optional and stores Unified Login account/token metadata.
+7. Set the server-only variables:
+   - `SUPABASE_SERVICE_ROLE_KEY`: the Supabase service-role key. Never prefix it with `NEXT_PUBLIC_`.
+   - `TOKEN_ENCRYPTION_KEY`: generate a base64-encoded 32-byte key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`.
+   - `CRON_SECRET`: generate a separate random value with the same command. This protects the publishing endpoint.
+   - `APP_URL`: `http://localhost:3000` locally; use the exact HTTPS production origin in Vercel, without a trailing slash.
+   - `META_GRAPH_API_VERSION`: the Meta Graph API version configured for your app (defaults to `v27.0`).
+8. Install and start the app:
 
    ```sh
    npm install
    npm run dev
    ```
 
-New users can create an account from the sign-in page. If email confirmation is enabled, the configured email template should link to the app's `/auth/callback` route. The Google sign-in provider authenticates the Algomedia account; the Drive Picker separately requests `drive.readonly` permission when the user selects a video.
+Open `http://localhost:3000`. Sign in, connect an Instagram account, choose that account's Drive folder, and configure its daily posting times and time zone.
 
-## Deploy to Vercel
+## Environment variables
 
-Import the project into Vercel and set all five environment variables in the project settings. Add the deployed site's `/auth/callback` URL to Supabase's allowed redirect URLs, and add its origin to the Google OAuth client's authorized JavaScript origins and the API key's allowed website referrers. Configure the Supabase Google OAuth provider's redirect URL with the callback URL shown by Supabase, then redeploy.
+| Variable | Purpose | Public |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Yes |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key | Yes |
+| `NEXT_PUBLIC_FIREBASE_*` | Firebase web application configuration | Yes |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google OAuth web client ID | Yes |
+| `NEXT_PUBLIC_GOOGLE_API_KEY` | Restricted Google Picker API key | Yes |
+| `NEXT_PUBLIC_GOOGLE_APP_ID` | Google Cloud project number for Picker | Yes |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth web client secret for Drive refresh access | No |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase service access | No |
+| `TOKEN_ENCRYPTION_KEY` | Base64-encoded 32-byte encryption key for stored OAuth tokens | No |
+| `CRON_SECRET` | Bearer secret for the scheduled publishing endpoint | No |
+| `APP_URL` | Application origin used for OAuth callbacks | No |
+| `META_APP_ID` | Meta developer app ID | Used server-side |
+| `META_APP_SECRET` | Meta developer app secret | No |
+| `META_LOGIN_CONFIG_ID` | Unified Login configuration ID from the Instagram setup | Used server-side |
+| `META_GRAPH_API_VERSION` | Meta Graph API version | No |
+
+## Production setup
+
+1. Deploy the application to Vercel. Add all required variables from `.env.example` to the Vercel project's environment settings. Use production OAuth callback URLs:
+   - Google Drive: `https://<your-domain>/api/drive/callback`
+   - Instagram Unified Login: `https://<your-domain>/api/meta/callback`
+2. Add the production origin and callback URLs to the relevant Google, Firebase, Supabase, and Instagram Unified Login settings. Set `APP_URL` to `https://<your-domain>` and redeploy after changing Vercel variables.
+3. In the Supabase SQL Editor, run [the scheduler setup](./supabase/scheduler.sql) once. Replace the Vercel URL and cron-secret placeholders with the production endpoint and the exact `CRON_SECRET` configured in Vercel. The script uses Supabase Vault for those values and schedules a check every minute.
+4. Confirm the cron job is running in Supabase's Cron dashboard. A post is published when its schedule is due and the Vercel endpoint can access Drive, Supabase Storage, and the Meta Graph API.
+
+The publishing route allows up to 300 seconds per invocation and processes one video per call. Platform plan limits may apply. Posts are retried by the worker if a process is interrupted before it saves progress.
