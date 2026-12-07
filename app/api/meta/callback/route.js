@@ -46,12 +46,22 @@ export async function GET(request) {
   tokenUrl.search = new URLSearchParams({
     client_id: process.env.META_APP_ID || "",
     client_secret: process.env.META_APP_SECRET || "",
+    redirect_uri: `${getAppUrl(request)}/api/meta/callback`,
     code,
   }).toString();
 
   const tokenResponse = await fetch(tokenUrl, { cache: "no-store" });
   const tokenResult = await tokenResponse.json();
   if (!tokenResponse.ok || !tokenResult.access_token) {
+    console.error("Meta OAuth token exchange failed.", {
+      status: tokenResponse.status,
+      error:
+        tokenResult.error?.message ||
+        tokenResult.error_message ||
+        "No access token returned.",
+      errorCode: tokenResult.error?.code,
+      errorSubcode: tokenResult.error?.error_subcode,
+    });
     return redirectWithError(response, request, "meta-token");
   }
 
