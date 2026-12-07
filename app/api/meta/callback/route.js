@@ -206,7 +206,10 @@ function redirectWithError(response, request, reason) {
 
 function logCallbackError(message, error) {
   console.error(message, {
-    error: error instanceof Error ? error.message : "Unexpected callback error.",
+    error:
+      error instanceof Error
+        ? error.message
+        : error?.message || "Unexpected callback error.",
     code: error?.code,
     details: error?.details,
     hint: error?.hint,
