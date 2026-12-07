@@ -10,6 +10,7 @@ const OAUTH_ERRORS = {
   "meta-state": "Instagram authorization expired. Please connect the account again.",
   "meta-oauth": "Instagram authorization was cancelled or failed.",
   "meta-token": "Meta could not issue an access token. Check the Unified Login app settings.",
+  "meta-storage-config": "Instagram token storage is not configured. Add a valid TOKEN_ENCRYPTION_KEY to the server environment and reconnect.",
   "meta-business": "Meta did not return the business portfolio. Reconnect and select a business portfolio.",
   "meta-no-instagram": "No Instagram professional account was shared. Select an Instagram account in Meta's login flow.",
   "meta-profile": "Could not read the Instagram professional account profile.",

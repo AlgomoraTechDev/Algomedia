@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getCurrentUser } from "../../../../lib/auth/server";
-import { encryptToken } from "../../../../lib/crypto/tokens";
+import {
+  assertTokenEncryptionConfigured,
+  encryptToken,
+} from "../../../../lib/crypto/tokens";
 import { getMetaApiVersion, metaGet } from "../../../../lib/meta/graph";
 import {
   getAppUrl,
@@ -38,6 +41,13 @@ export async function GET(request) {
 
   const code = requestUrl.searchParams.get("code");
   if (!code) return redirectWithError(response, request, "meta-oauth");
+
+  try {
+    assertTokenEncryptionConfigured();
+  } catch (error) {
+    console.error("Instagram token storage is not configured.", error.message);
+    return redirectWithError(response, request, "meta-storage-config");
+  }
 
   const version = getMetaApiVersion();
   const tokenUrl = new URL(

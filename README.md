@@ -33,7 +33,7 @@ Each connected Instagram professional account can have its own Google Drive fold
 6. Apply [the initial Supabase migration](./supabase/migrations/20261207143000_social_publishing.sql), then [the Unified Login schema migration](./supabase/migrations/20261207160000_instagram_login.sql), in the Supabase SQL Editor. The first creates the account/queue tables, access policies, private media bucket, and queue-claim function; the second makes Page IDs optional and stores Unified Login account/token metadata.
 7. Set the server-only variables:
    - `SUPABASE_SERVICE_ROLE_KEY`: the Supabase service-role key. Never prefix it with `NEXT_PUBLIC_`.
-   - `TOKEN_ENCRYPTION_KEY`: generate a base64-encoded 32-byte key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`.
+   - `TOKEN_ENCRYPTION_KEY`: generate a base64-encoded 32-byte key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Set it in local and Vercel server environments, and keep the same value so stored tokens remain decryptable.
    - `CRON_SECRET`: generate a separate random value with the same command. This protects the publishing endpoint.
    - `APP_URL`: `http://localhost:3000` locally; use the exact HTTPS production origin in Vercel, without a trailing slash.
    - `META_GRAPH_API_VERSION`: the Meta Graph API version configured for your app (defaults to `v27.0`).
@@ -58,7 +58,7 @@ Open `http://localhost:3000`. Sign in, connect an Instagram account, choose that
 | `NEXT_PUBLIC_GOOGLE_APP_ID` | Google Cloud project number for Picker | Yes |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth web client secret for Drive refresh access | No |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase service access | No |
-| `TOKEN_ENCRYPTION_KEY` | Base64-encoded 32-byte encryption key for stored OAuth tokens | No |
+| `TOKEN_ENCRYPTION_KEY` | Base64-encoded 32-byte encryption key for stored OAuth tokens | Yes |
 | `CRON_SECRET` | Bearer secret for the scheduled publishing endpoint | No |
 | `APP_URL` | Application origin used for OAuth callbacks | No |
 | `META_APP_ID` | Meta developer app ID | Used server-side |
