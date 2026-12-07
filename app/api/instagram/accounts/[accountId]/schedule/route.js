@@ -46,12 +46,44 @@ export async function PATCH(request, context) {
   if (!account) return NextResponse.json({ error: "Account not found." }, { status: 404 });
 
   const times = body.times.map((time) => `${time}:00`).sort();
-  const { error: updateError } = await supabase
+  const { data: updatedAccount, error: updateError } = await supabase
     .from("instagram_accounts")
     .update({ schedule_times: times, timezone: body.timezone })
     .eq("id", account.id)
-    .eq("user_id", user.id);
-  if (updateError) throw updateError;
+    .eq("user_id", user.id)
+    .select("schedule_times,timezone")
+    .maybeSingle();
+  if (updateError) {
+    logScheduleError("account schedule update", updateError);
+    return NextResponse.json(
+      { error: "Could not save the posting schedule." },
+      { status: 500 },
+    );
+  }
+  if (!updatedAccount) {
+    return NextResponse.json(
+      { error: "The posting schedule was not saved. Refresh and try again." },
+      { status: 409 },
+    );
+  }
+
+  const savedTimes = (updatedAccount.schedule_times || [])
+    .map((time) => time.slice(0, 5))
+    .sort();
+  if (
+    JSON.stringify(savedTimes) !== JSON.stringify([...body.times].sort()) ||
+    updatedAccount.timezone !== body.timezone
+  ) {
+    console.error("Posting schedule did not match the saved settings.", {
+      accountId: account.id,
+      savedTimes,
+      savedTimezone: updatedAccount.timezone,
+    });
+    return NextResponse.json(
+      { error: "The saved schedule did not match your settings. Please try again." },
+      { status: 500 },
+    );
+  }
 
   const { data: queuedPosts, error: postsError } = await supabase
     .from("scheduled_posts")
@@ -64,13 +96,40 @@ export async function PATCH(request, context) {
   let nextTime = new Date();
   for (const post of queuedPosts || []) {
     nextTime = getNextDailySlot(nextTime, times, body.timezone);
-    const { error: postUpdateError } = await supabase
+    const { data: updatedPost, error: postUpdateError } = await supabase
       .from("scheduled_posts")
       .update({ scheduled_at: nextTime.toISOString() })
       .eq("id", post.id)
-      .eq("user_id", user.id);
-    if (postUpdateError) throw postUpdateError;
+      .eq("user_id", user.id)
+      .select("id")
+      .maybeSingle();
+    if (postUpdateError) {
+      logScheduleError("queued post reschedule", postUpdateError);
+      return NextResponse.json(
+        { error: "The schedule was saved, but queued posts could not be rescheduled." },
+        { status: 500 },
+      );
+    }
+    if (!updatedPost) {
+      return NextResponse.json(
+        { error: "The schedule was saved, but a queued post was not rescheduled." },
+        { status: 409 },
+      );
+    }
   }
 
-  return NextResponse.json({ times, timezone: body.timezone });
+  return NextResponse.json({
+    times: savedTimes,
+    timezone: updatedAccount.timezone,
+    rescheduledCount: queuedPosts?.length || 0,
+  });
+}
+
+function logScheduleError(operation, error) {
+  console.error(`Posting schedule operation failed during ${operation}.`, {
+    error: error instanceof Error ? error.message : "Unexpected error.",
+    code: error?.code,
+    details: error?.details,
+    hint: error?.hint,
+  });
 }
