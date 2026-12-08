@@ -123,13 +123,7 @@ export default function Calendar({ account, refreshKey, onSelectDate }) {
           >
             ›
           </button>
-          <button
-            className="text-button calendar-today"
-            type="button"
-            onClick={() => setMonth(currentMonth)}
-          >
-            Today
-          </button>
+
         </div>
       </div>
 
