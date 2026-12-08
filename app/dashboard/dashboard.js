@@ -216,28 +216,38 @@ export default function Dashboard({ email, initialAccountId = "" }) {
               </div>
 
               <div className="account-settings-grid">
-                <section className="settings-panel">
-                  <h3>Drive folder</h3>
-                  <p className="panel-description">
-                    Videos are queued by filename A–Z. New files are added when you select or re-sync this folder.
-                  </p>
-                  {driveStatus.connected ? (
-                    <DrivePicker
-                      accountId={selectedAccount.id}
-                      folderName={selectedAccount.drive_folder_name}
-                      onFolderSaved={async (result) => {
-                        setNotice(
-                          `${result.queuedCount} new video${result.queuedCount === 1 ? "" : "s"} queued from ${result.folderName}.`,
-                        );
-                        await refreshDashboard(selectedAccount.id);
-                      }}
-                    />
-                  ) : (
-                    <p className="setup-hint">
-                      Connect Google Drive to choose this account’s folder.
+                <details
+                  className="settings-panel settings-disclosure"
+                  name="account-settings"
+                >
+                  <summary>
+                    <span>Drive folder</span>
+                    <span className="settings-summary-value">
+                      {selectedAccount.drive_folder_name || "Not set"}
+                    </span>
+                  </summary>
+                  <div className="settings-disclosure-body">
+                    <p className="panel-description">
+                      Choose a folder for automatic video scheduling.
                     </p>
-                  )}
-                </section>
+                    {driveStatus.connected ? (
+                      <DrivePicker
+                        accountId={selectedAccount.id}
+                        folderName={selectedAccount.drive_folder_name}
+                        onFolderSaved={async (result) => {
+                          setNotice(
+                            `${result.queuedCount} new video${result.queuedCount === 1 ? "" : "s"} queued from ${result.folderName}.`,
+                          );
+                          await refreshDashboard(selectedAccount.id);
+                        }}
+                      />
+                    ) : (
+                      <p className="setup-hint">
+                        Connect Google Drive to choose this account’s folder.
+                      </p>
+                    )}
+                  </div>
+                </details>
 
                 <ScheduleSettings
                   account={selectedAccount}
@@ -306,10 +316,10 @@ function ScheduleSettings({ account, onSaved, onError }) {
   }
 
   return (
-    <section className="settings-panel">
+    <section className="settings-panel schedule-settings">
       <h3>Daily schedule</h3>
       <p className="panel-description">
-        The next queued video publishes at each slot, in order.
+        Automatic video queue posting times.
       </p>
       <div className="schedule-slots">
         {times.map((time, index) => (
@@ -411,30 +421,40 @@ function DefaultCaptionSettings({ account, onSaved, onError }) {
   }
 
   return (
-    <section className="settings-panel">
-      <h3>Default caption</h3>
-      <p className="panel-description">
-        Posts use this caption unless you customize one. Unedited posts store no caption copy.
-      </p>
-      <textarea
-        className="default-caption-input"
-        aria-label={`Default caption for @${account.username}`}
-        value={caption}
-        maxLength={2200}
-        onChange={(event) => setCaption(event.target.value)}
-        placeholder="Write the default caption for this account"
-        rows={3}
-      />
-      {caption !== (account.default_caption || "") && (
-        <button
-          className="secondary-button save-schedule"
-          type="button"
-          onClick={saveDefaultCaption}
-          disabled={saving}
-        >
-          {saving ? "Saving..." : "Save default caption"}
-        </button>
-      )}
-    </section>
+    <details
+      className="settings-panel settings-disclosure"
+      name="account-settings"
+    >
+      <summary>
+        <span>Default caption</span>
+        <span className="settings-summary-value">
+          {caption.trim() ? "Configured" : "Not set"}
+        </span>
+      </summary>
+      <div className="settings-disclosure-body">
+        <p className="panel-description">
+          Used unless a post has its own caption.
+        </p>
+        <textarea
+          className="default-caption-input"
+          aria-label={`Default caption for @${account.username}`}
+          value={caption}
+          maxLength={2200}
+          onChange={(event) => setCaption(event.target.value)}
+          placeholder="Write the default caption for this account"
+          rows={3}
+        />
+        {caption !== (account.default_caption || "") && (
+          <button
+            className="secondary-button save-schedule"
+            type="button"
+            onClick={saveDefaultCaption}
+            disabled={saving}
+          >
+            {saving ? "Saving..." : "Save default caption"}
+          </button>
+        )}
+      </div>
+    </details>
   );
 }

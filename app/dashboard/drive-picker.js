@@ -138,7 +138,7 @@ export default function DrivePicker({ accountId, folderName, onFolderSaved }) {
     <div className="folder-control">
       {folderName ? (
         <p className="folder-current">
-          <strong>Drive folder</strong>
+          <strong>Current selection</strong>
           <span>{folderName}</span>
         </p>
       ) : (
