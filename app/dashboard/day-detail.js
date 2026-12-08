@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
 import { localDateTimeToDate } from "../../lib/scheduling/daily-slots";
+import { getCalendarData } from "./calendar-data-cache";
 import { AccountSidebar, DashboardHeader } from "./dashboard-navigation";
 import DriveMediaPicker from "./drive-media-picker";
 
@@ -42,28 +43,35 @@ function formatDay(date) {
   }).format(new Date(`${date}T12:00:00Z`));
 }
 
-export default function DayDetail({ email, accountId, date }) {
+export default function DayDetail({
+  email,
+  accountId,
+  date,
+  modal = false,
+  driveConnected: initialDriveConnected = false,
+  onClose,
+  onDataChanged,
+}) {
   const router = useRouter();
+  const modalRef = useRef(null);
+  const closeButtonRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [accounts, setAccounts] = useState([]);
   const [account, setAccount] = useState(null);
   const [posts, setPosts] = useState([]);
   const [selectedMedia, setSelectedMedia] = useState([]);
   const [caption, setCaption] = useState("");
   const [selectedTime, setSelectedTime] = useState("");
-  const [driveConnected, setDriveConnected] = useState(false);
+  const [driveConnected, setDriveConnected] = useState(initialDriveConnected);
   const [showComposer, setShowComposer] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadCalendar = useCallback(async (signal) => {
-    const response = await fetch(
-      `/api/instagram/accounts/${encodeURIComponent(accountId)}/calendar?month=${date.slice(0, 7)}`,
-      { cache: "no-store", signal },
-    );
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Could not load this date.");
+  const loadCalendar = useCallback(async (force = false) => {
+    const result = await getCalendarData(accountId, date.slice(0, 7), { force });
     setAccount(result.account);
     setCaption(result.account.default_caption || "");
     setPosts(
@@ -76,6 +84,10 @@ export default function DayDetail({ email, accountId, date }) {
   useEffect(() => {
     let active = true;
     async function initialize() {
+      if (modal) {
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setError("");
       try {
@@ -122,21 +134,59 @@ export default function DayDetail({ email, accountId, date }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [modal]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    setDriveConnected(initialDriveConnected);
+  }, [initialDriveConnected]);
+
+  useEffect(() => {
+    if (!modal) return undefined;
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") onCloseRef.current?.();
+      if (event.key === "Tab") {
+        const focusable = modalRef.current?.querySelectorAll(
+          'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
+        );
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.();
+    };
+  }, [modal]);
+
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setError("");
-    loadCalendar(controller.signal)
+    loadCalendar()
       .catch((loadError) => {
-        if (!controller.signal.aborted) setError(loadError.message);
+        if (active) setError(loadError.message);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (active) setLoading(false);
       });
     return () => {
-      controller.abort();
+      active = false;
     };
   }, [loadCalendar]);
 
@@ -215,7 +265,8 @@ export default function DayDetail({ email, accountId, date }) {
       setSelectedMedia([]);
       setShowComposer(false);
       setNotice("Post added to this account’s calendar.");
-      await loadCalendar();
+      await loadCalendar(true);
+      onDataChanged?.();
     } catch (saveError) {
       setError(saveError.message);
     } finally {
@@ -224,28 +275,42 @@ export default function DayDetail({ email, accountId, date }) {
   }
 
   async function refreshPosts(message) {
-    await loadCalendar();
+    await loadCalendar(true);
+    onDataChanged?.();
     if (message) setNotice(message);
   }
 
-  return (
-    <main className="dashboard-page day-dashboard-page">
-      <DashboardHeader email={email} onError={setError} />
+  const PageElement = modal ? "div" : "main";
+  const page = (
+    <PageElement className={`dashboard-page day-dashboard-page${modal ? " calendar-modal-content" : ""}`}>
+      {!modal && <DashboardHeader email={email} onError={setError} />}
       {error && <p className="error-message dashboard-message" role="alert">{error}</p>}
       {notice && <p className="success-message dashboard-message" role="status">{notice}</p>}
 
       <div className="account-workspace day-workspace">
-        <AccountSidebar
-          accounts={accounts}
-          selectedId={accountId}
-          loading={loading && accounts.length === 0}
-          onSelectAccount={chooseAnotherAccount}
-        />
+        {!modal && (
+          <AccountSidebar
+            accounts={accounts}
+            selectedId={accountId}
+            loading={loading && accounts.length === 0}
+            onSelectAccount={chooseAnotherAccount}
+          />
+        )}
         <section className="account-detail day-detail" aria-live="polite">
           <div className="day-navigation">
             <a className="text-button back-calendar-link" href={`/dashboard?account=${encodeURIComponent(accountId)}`}>
               ← Back to calendar
             </a>
+            {modal && (
+              <button
+                ref={closeButtonRef}
+                className="text-button modal-close-button"
+                type="button"
+                onClick={onClose}
+              >
+                Close
+              </button>
+            )}
             {account && (
               <span className="day-account-label">
                 @{account.username} · {account.timezone}
@@ -439,7 +504,24 @@ export default function DayDetail({ email, accountId, date }) {
           </section>
         </section>
       </div>
-    </main>
+    </PageElement>
+  );
+
+  if (!modal) return page;
+
+  return (
+    <div
+      ref={modalRef}
+      className="calendar-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Posts for ${formatDay(date)}`}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose?.();
+      }}
+    >
+      {page}
+    </div>
   );
 }
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
+import { clearCalendarDataCache } from "./calendar-data-cache";
 
 export function DashboardHeader({ email, onError }) {
   const router = useRouter();
@@ -14,6 +15,7 @@ export function DashboardHeader({ email, onError }) {
     try {
       const { error } = await createClient().auth.signOut();
       if (error) throw error;
+      clearCalendarDataCache();
       router.replace("/");
       router.refresh();
     } catch (error) {

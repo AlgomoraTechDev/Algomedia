@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { getCalendarData } from "./calendar-data-cache";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -47,53 +47,29 @@ function monthLabel(month) {
   }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
 }
 
-export default function Calendar({ account, refreshKey }) {
-  const router = useRouter();
+export default function Calendar({ account, refreshKey, onSelectDate }) {
   const [month, setMonth] = useState(() => getMonthInTimeZone(account.timezone));
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     async function loadMonth() {
       setLoading(true);
       setError("");
       try {
-        const response = await fetch(
-          `/api/instagram/accounts/${encodeURIComponent(account.id)}/calendar?month=${month}`,
-          { cache: "no-store", signal: controller.signal },
-        );
-        const responseText = await response.text();
-        let result = {};
-        if (responseText) {
-          try {
-            result = JSON.parse(responseText);
-          } catch {
-            if (response.ok) {
-              throw new Error("The calendar endpoint returned an invalid response.");
-            }
-          }
-        }
-        if (!response.ok) {
-          throw new Error(
-            result.error || `Could not load this month (HTTP ${response.status}).`,
-          );
-        }
-        if (!responseText) {
-          throw new Error(
-            `The calendar endpoint returned an empty response (HTTP ${response.status}). Check the deployment logs and apply the required Supabase migration.`,
-          );
-        }
-        setPosts(result.posts || []);
+        const result = await getCalendarData(account.id, month);
+        if (active) setPosts(result.posts);
       } catch (loadError) {
-        if (!controller.signal.aborted) setError(loadError.message);
+        if (active) setError(loadError.message);
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (active) setLoading(false);
       }
     }
     loadMonth();
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [account.id, month, refreshKey]);
 
   const postsByDate = useMemo(() => {
@@ -186,11 +162,7 @@ export default function Calendar({ account, refreshKey }) {
               role="gridcell"
               key={date}
               aria-label={`${date}, ${dayPosts.length} scheduled ${dayPosts.length === 1 ? "post" : "posts"}`}
-              onClick={() =>
-                router.push(
-                  `/dashboard/accounts/${encodeURIComponent(account.id)}/calendar/${date}`,
-                )
-              }
+              onClick={() => onSelectDate(date)}
             >
               <span className="calendar-day-number">{day}</span>
               {dayPosts.length > 0 ? (

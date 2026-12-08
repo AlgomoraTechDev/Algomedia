@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "../../lib/supabase/client";
+import { invalidateCalendarData } from "./calendar-data-cache";
 import Calendar from "./calendar";
+import DayDetail from "./day-detail";
 import { AccountSidebar, DashboardHeader } from "./dashboard-navigation";
 import DrivePicker from "./drive-picker";
 
@@ -34,6 +36,7 @@ export default function Dashboard({ email, initialAccountId = "" }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [calendarRefresh, setCalendarRefresh] = useState(0);
+  const [selectedDate, setSelectedDate] = useState("");
 
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === selectedId) || null,
@@ -105,7 +108,8 @@ export default function Dashboard({ email, initialAccountId = "" }) {
     };
   }, [loadAccounts]);
 
-  async function refreshDashboard() {
+  async function refreshDashboard(accountId) {
+    invalidateCalendarData(accountId);
     await loadAccounts();
     setCalendarRefresh((current) => current + 1);
   }
@@ -128,6 +132,7 @@ export default function Dashboard({ email, initialAccountId = "" }) {
       );
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not disconnect account.");
+      invalidateCalendarData(account.id);
       await loadAccounts();
       setNotice(`@${account.username} was disconnected.`);
     } catch (removeError) {
@@ -174,6 +179,7 @@ export default function Dashboard({ email, initialAccountId = "" }) {
           loading={loading}
           onSelectAccount={(accountId) => {
             setSelectedId(accountId);
+            setSelectedDate("");
             setError("");
             setNotice("");
           }}
@@ -200,7 +206,10 @@ export default function Dashboard({ email, initialAccountId = "" }) {
                   <button
                     className="text-button"
                     type="button"
-                    onClick={() => setCalendarRefresh((current) => current + 1)}
+                    onClick={() => {
+                      invalidateCalendarData(selectedAccount.id);
+                      setCalendarRefresh((current) => current + 1);
+                    }}
                   >
                     Refresh calendar
                   </button>
@@ -260,7 +269,9 @@ export default function Dashboard({ email, initialAccountId = "" }) {
                 <DefaultCaptionSettings
                   account={selectedAccount}
                   onSaved={async () => {
+                    invalidateCalendarData(selectedAccount.id);
                     await loadAccounts();
+                    setCalendarRefresh((current) => current + 1);
                     setNotice("Account default caption saved.");
                   }}
                   onError={setError}
@@ -271,11 +282,25 @@ export default function Dashboard({ email, initialAccountId = "" }) {
                 key={selectedAccount.id}
                 account={selectedAccount}
                 refreshKey={calendarRefresh}
+                onSelectDate={setSelectedDate}
               />
             </>
           )}
         </section>
       </div>
+
+      {selectedDate && selectedAccount && (
+        <DayDetail
+          key={`${selectedAccount.id}:${selectedDate}`}
+          email={email}
+          accountId={selectedAccount.id}
+          date={selectedDate}
+          modal
+          driveConnected={driveStatus.connected}
+          onClose={() => setSelectedDate("")}
+          onDataChanged={() => setCalendarRefresh((current) => current + 1)}
+        />
+      )}
     </main>
   );
 }
