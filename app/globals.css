@@ -2528,6 +2528,47 @@ body {
   color: #a04444;
 }
 
+.dashboard-page .calendar-day-statuses {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.dashboard-page .calendar-status-chip {
+  max-width: 100%;
+  padding: 3px 6px;
+  overflow: hidden;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.dashboard-page .calendar-status-chip.status-queued {
+  background: #edf3ed;
+  color: #416c4d;
+}
+
+.dashboard-page .calendar-status-chip.status-processing {
+  background: #fbf3dc;
+  color: #927018;
+}
+
+.dashboard-page .calendar-status-chip.status-published {
+  background: #eaf4eb;
+  color: #287344;
+}
+
+.dashboard-page .calendar-status-chip.status-failed {
+  background: #faeded;
+  color: #a04444;
+}
+
 .dashboard-page .calendar-nav-button:hover,
 .dashboard-page .calendar-day:hover,
 .dashboard-page .secondary-button,

@@ -198,13 +198,14 @@ export default function Calendar({ account, refreshKey }) {
                   <span className="calendar-day-count">
                     {dayPosts.length}
                   </span>
-                  <span className="calendar-day-statuses" aria-hidden="true">
+                  <span className="calendar-day-statuses">
                     {Object.entries(statusCounts).map(([status, count]) => (
                       <span
-                        className={`calendar-status-dot status-${status}`}
+                        className={`calendar-status-chip status-${status}`}
                         key={status}
                         title={`${count} ${status}`}
                       >
+                        {status} {count}
                       </span>
                     ))}
                   </span>
