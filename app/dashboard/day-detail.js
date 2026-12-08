@@ -151,7 +151,7 @@ export default function DayDetail({
       if (event.key === "Escape") onCloseRef.current?.();
       if (event.key === "Tab") {
         const focusable = modalRef.current?.querySelectorAll(
-          'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
+          'button:not([disabled]), a[href]:not([tabindex="-1"]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
         );
         if (!focusable?.length) return;
         const first = focusable[0];
@@ -298,7 +298,7 @@ export default function DayDetail({
         )}
         <section className="account-detail day-detail" aria-live="polite">
           <div className="day-navigation">
-            <a className="text-button back-calendar-link" href={`/dashboard?account=${encodeURIComponent(accountId)}`}>
+            <a className="text-button back-calendar-link" tabIndex={modal ? -1 : undefined} href={`/dashboard?account=${encodeURIComponent(accountId)}`}>
               ← Back to calendar
             </a>
             {modal && (

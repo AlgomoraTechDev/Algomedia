@@ -3,6 +3,11 @@ import { NextResponse } from "next/server";
 import { getDriveAccessToken } from "../../../../lib/google/drive";
 import { getInstagramAccessToken } from "../../../../lib/meta/access-token";
 import { metaGet, metaPost } from "../../../../lib/meta/graph";
+import {
+  deferYouTubeClaim,
+  failYouTubeClaim,
+  processYouTubeClaim,
+} from "../../../../lib/google/youtube-publishing";
 import { createAdminClient } from "../../../../lib/supabase/admin";
 
 const STORAGE_BUCKET = "instagram-media";
@@ -32,6 +37,25 @@ export async function POST(request) {
     } catch (processingError) {
       await markFailed(supabase, claim, processingError);
       results.push({ postId: claim.post_id, status: "failed" });
+    }
+  }
+
+  const { data: youtubeClaims, error: youtubeClaimError } = await supabase.rpc(
+    "claim_due_youtube_posts",
+    { batch_size: 1 },
+  );
+  if (youtubeClaimError) throw youtubeClaimError;
+  for (const claim of youtubeClaims || []) {
+    try {
+      results.push(await processYouTubeClaim(supabase, claim));
+    } catch (processingError) {
+      if (processingError.transient) {
+        await deferYouTubeClaim(supabase, claim, processingError);
+        results.push({ postId: claim.post_id, platform: "youtube", status: "processing" });
+      } else {
+        await failYouTubeClaim(supabase, claim, processingError);
+        results.push({ postId: claim.post_id, platform: "youtube", status: "failed" });
+      }
     }
   }
 

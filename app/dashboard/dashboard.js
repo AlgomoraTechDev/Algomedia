@@ -5,6 +5,7 @@ import { createClient } from "../../lib/supabase/client";
 import { invalidateCalendarData } from "./calendar-data-cache";
 import Calendar from "./calendar";
 import DayDetail from "./day-detail";
+import YouTubeDayModal from "./youtube-day-modal";
 import { AccountSidebar, DashboardHeader } from "./dashboard-navigation";
 import DrivePicker from "./drive-picker";
 
@@ -25,6 +26,12 @@ const OAUTH_ERRORS = {
   "google-oauth": "Google Drive authorization was cancelled or failed.",
   "google-token": "Google could not issue a Drive access token.",
   "google-refresh-token": "Google did not provide offline access. Reconnect Drive and approve access.",
+  "youtube-config": "Set the Google OAuth client ID and secret before connecting YouTube.",
+  "youtube-state": "YouTube authorization expired. Please connect the channel again.",
+  "youtube-oauth": "YouTube authorization was cancelled or failed.",
+  "youtube-token": "Google could not issue YouTube access.",
+  "youtube-channel": "Google did not return a YouTube channel. Confirm the YouTube Data API is enabled and try again.",
+  "youtube-refresh-token": "Google did not provide offline access. Reconnect YouTube and approve access.",
 };
 
 export default function Dashboard({ email, initialAccountId = "" }) {
@@ -37,6 +44,7 @@ export default function Dashboard({ email, initialAccountId = "" }) {
   const [busy, setBusy] = useState(false);
   const [calendarRefresh, setCalendarRefresh] = useState(0);
   const [selectedDate, setSelectedDate] = useState("");
+  const [showAddAccount, setShowAddAccount] = useState(false);
 
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === selectedId) || null,
@@ -45,38 +53,59 @@ export default function Dashboard({ email, initialAccountId = "" }) {
 
   const loadAccounts = useCallback(async () => {
     const supabase = createClient();
-    const [{ data: accountData, error: accountError }, { data: postData, error: postError }] =
-      await Promise.all([
+    const [
+      { data: instagramData, error: instagramError },
+      { data: instagramPostData, error: instagramPostError },
+      { data: youtubeData, error: youtubeError },
+      { data: youtubePostData, error: youtubePostError },
+    ] = await Promise.all([
         supabase
           .from("instagram_accounts")
           .select("*")
           .order("username", { ascending: true }),
         supabase.from("scheduled_posts").select("account_id,status"),
+        supabase
+          .from("youtube_accounts")
+          .select("*")
+          .order("title", { ascending: true }),
+        supabase.from("scheduled_youtube_posts").select("account_id,status"),
       ]);
 
-    if (accountError) throw accountError;
-    if (postError) throw postError;
+    if (instagramError) throw instagramError;
+    if (instagramPostError) throw instagramPostError;
+    if (youtubeError) throw youtubeError;
+    if (youtubePostError) throw youtubePostError;
 
-    const counts = new Map();
-    for (const post of postData || []) {
+    function withCounts(accountData, postData, platform) {
+      const counts = new Map();
+      for (const post of postData || []) {
       const current = counts.get(post.account_id) || { queued: 0, published: 0, failed: 0 };
       if (post.status === "queued" || post.status === "processing") current.queued += 1;
       if (post.status === "published") current.published += 1;
       if (post.status === "failed") current.failed += 1;
       counts.set(post.account_id, current);
+      }
+
+      return (accountData || []).map((account) => ({
+        ...account,
+        platform,
+        counts: counts.get(account.id) || { queued: 0, published: 0, failed: 0 },
+      }));
     }
 
-    const withCounts = (accountData || []).map((account) => ({
-      ...account,
-      counts: counts.get(account.id) || { queued: 0, published: 0, failed: 0 },
-    }));
-    setAccounts(withCounts);
+    const connectedAccounts = [
+      ...withCounts(instagramData, instagramPostData, "instagram"),
+      ...withCounts(youtubeData, youtubePostData, "youtube"),
+    ].sort((left, right) =>
+      (left.username || left.title).localeCompare(right.username || right.title),
+    );
+    setAccounts(connectedAccounts);
     setSelectedId((current) => {
-      if (withCounts.some((account) => account.id === current)) return current;
-      if (withCounts.some((account) => account.id === initialAccountId)) {
+      if (connectedAccounts.some((account) => account.id === current)) return current;
+      if (connectedAccounts.some((account) => account.id === initialAccountId)) {
         return initialAccountId;
       }
-      return withCounts[0]?.id || "";
+      return connectedAccounts[0]?.id || "";
     });
   }, [initialAccountId]);
 
@@ -117,7 +146,7 @@ export default function Dashboard({ email, initialAccountId = "" }) {
   async function removeAccount(account) {
     if (
       !window.confirm(
-        `Disconnect @${account.username}? This permanently removes its scheduled queue and published history from Algomedia. It will not delete posts already published on Instagram or files in Google Drive.`,
+        `Disconnect ${account.platform === "youtube" ? account.title : `@${account.username}`}? This permanently removes its scheduled queue and published history from Algomedia. It will not delete published content or files in Google Drive.`,
       )
     ) {
       return;
@@ -127,14 +156,15 @@ export default function Dashboard({ email, initialAccountId = "" }) {
     setBusy(true);
     try {
       const response = await fetch(
-        `/api/instagram/accounts/${encodeURIComponent(account.id)}`,
+        `/api/${account.platform}/accounts/${encodeURIComponent(account.id)}`,
         { method: "DELETE" },
       );
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not disconnect account.");
       invalidateCalendarData(account.id);
       await loadAccounts();
-      setNotice(`@${account.username} was disconnected.`);
+      setSelectedDate("");
+      setNotice(`${account.platform === "youtube" ? account.title : `@${account.username}`} was disconnected.`);
     } catch (removeError) {
       setError(removeError.message);
     } finally {
@@ -158,9 +188,13 @@ export default function Dashboard({ email, initialAccountId = "" }) {
           <a className="secondary-button" href="/api/drive/connect">
             {driveStatus.connected ? "Reconnect Google Drive" : "Connect Google Drive"}
           </a>
-          <a className="primary-button connect-instagram" href="/api/meta/connect">
-            + Connect Instagram
-          </a>
+          <button
+            className="primary-button connect-instagram"
+            type="button"
+            onClick={() => setShowAddAccount(true)}
+          >
+            + Add account
+          </button>
         </div>
       </section>
 
@@ -190,14 +224,20 @@ export default function Dashboard({ email, initialAccountId = "" }) {
             <div className="empty-workspace">
               <div className="empty-icon" aria-hidden="true">◎</div>
               <h2>Your account workspace</h2>
-              <p>Connect an Instagram professional account to set up its Drive folder and queue.</p>
+              <p>Add an Instagram or YouTube account to set up its Drive folder and publishing schedule.</p>
             </div>
           ) : (
             <>
               <div className="account-detail-heading">
                 <div>
-                  <p className="eyebrow">INSTAGRAM ACCOUNT</p>
-                  <h2>@{selectedAccount.username}</h2>
+                  <p className="eyebrow">
+                    {selectedAccount.platform === "youtube" ? "YOUTUBE CHANNEL" : "INSTAGRAM ACCOUNT"}
+                  </p>
+                  <h2>
+                    {selectedAccount.platform === "youtube"
+                      ? selectedAccount.title
+                      : `@${selectedAccount.username}`}
+                  </h2>
                   <p className="muted-copy">
                     {selectedAccount.counts.queued} queued · {selectedAccount.counts.published} published · {selectedAccount.counts.failed} failed
                   </p>
@@ -224,6 +264,7 @@ export default function Dashboard({ email, initialAccountId = "" }) {
                 </div>
               </div>
 
+              {selectedAccount.platform === "instagram" ? (
               <div className="account-settings-grid">
                 <details
                   className="settings-panel settings-disclosure"
@@ -277,10 +318,61 @@ export default function Dashboard({ email, initialAccountId = "" }) {
                   onError={setError}
                 />
               </div>
+              ) : (
+                <div className="account-settings-grid">
+                  <details className="settings-panel settings-disclosure" name="account-settings">
+                    <summary>
+                      <span>Drive folder</span>
+                      <span className="settings-summary-value">
+                        {selectedAccount.drive_folder_name || "Not set"}
+                      </span>
+                    </summary>
+                    <div className="settings-disclosure-body">
+                      <p className="panel-description">Videos in this folder join the automatic queue.</p>
+                      {driveStatus.connected ? (
+                        <DrivePicker
+                          accountId={selectedAccount.id}
+                          folderName={selectedAccount.drive_folder_name}
+                          folderEndpoint={`/api/youtube/accounts/${encodeURIComponent(selectedAccount.id)}/folder`}
+                          onFolderSaved={async (result) => {
+                            setNotice(`${result.queuedCount} new video${result.queuedCount === 1 ? "" : "s"} queued from ${result.folderName}.`);
+                            await refreshDashboard(selectedAccount.id);
+                          }}
+                        />
+                      ) : (
+                        <p className="setup-hint">Connect Google Drive to choose this channel’s folder.</p>
+                      )}
+                    </div>
+                  </details>
+                  <ScheduleSettings
+                    account={selectedAccount}
+                    platform="youtube"
+                    onSaved={async () => {
+                      await refreshDashboard(selectedAccount.id);
+                      setNotice("Daily YouTube posting times updated.");
+                    }}
+                    onError={setError}
+                  />
+                  <YouTubeDescriptionSettings
+                    account={selectedAccount}
+                    onSaved={async () => {
+                      invalidateCalendarData(selectedAccount.id);
+                      await loadAccounts();
+                      setCalendarRefresh((current) => current + 1);
+                      setNotice("Default YouTube description saved.");
+                    }}
+                    onError={setError}
+                  />
+                </div>
+              )}
 
               <Calendar
                 key={selectedAccount.id}
-                account={selectedAccount}
+                account={{
+                  ...selectedAccount,
+                  username: selectedAccount.username || selectedAccount.title,
+                }}
+                platform={selectedAccount.platform}
                 refreshKey={calendarRefresh}
                 onSelectDate={setSelectedDate}
               />
@@ -290,22 +382,77 @@ export default function Dashboard({ email, initialAccountId = "" }) {
       </div>
 
       {selectedDate && selectedAccount && (
-        <DayDetail
-          key={`${selectedAccount.id}:${selectedDate}`}
-          email={email}
-          accountId={selectedAccount.id}
-          date={selectedDate}
-          modal
-          driveConnected={driveStatus.connected}
-          onClose={() => setSelectedDate("")}
-          onDataChanged={() => setCalendarRefresh((current) => current + 1)}
-        />
+        selectedAccount.platform === "instagram" ? (
+          <DayDetail
+            key={`${selectedAccount.id}:${selectedDate}`}
+            email={email}
+            accountId={selectedAccount.id}
+            date={selectedDate}
+            modal
+            driveConnected={driveStatus.connected}
+            onClose={() => setSelectedDate("")}
+            onDataChanged={() => setCalendarRefresh((current) => current + 1)}
+          />
+        ) : (
+          <YouTubeDayModal
+            key={`${selectedAccount.id}:${selectedDate}`}
+            account={selectedAccount}
+            date={selectedDate}
+            driveConnected={driveStatus.connected}
+            onClose={() => setSelectedDate("")}
+            onDataChanged={() => setCalendarRefresh((current) => current + 1)}
+          />
+        )
       )}
+      {showAddAccount && <AddAccountModal onClose={() => setShowAddAccount(false)} />}
     </main>
   );
 }
 
-function ScheduleSettings({ account, onSaved, onError }) {
+function AddAccountModal({ onClose }) {
+  useEffect(() => {
+    function closeOnEscape(event) {
+      if (event.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
+  return (
+    <div
+      className="platform-picker-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section className="platform-picker-modal" role="dialog" aria-modal="true" aria-labelledby="platform-picker-title">
+        <div className="platform-picker-heading">
+          <div>
+            <p className="eyebrow">NEW ACCOUNT</p>
+            <h2 id="platform-picker-title">Choose a platform</h2>
+            <p className="panel-description">Connect a channel to manage its publishing calendar.</p>
+          </div>
+          <button className="modal-dismiss" type="button" aria-label="Close" onClick={onClose}>×</button>
+        </div>
+        <div className="platform-picker-options">
+          <a className="platform-option" href="/api/meta/connect">
+            <span className="platform-option-mark instagram-mark" aria-hidden="true">◎</span>
+            <span><strong>Instagram</strong><small>Photos, Reels, and carousels</small></span>
+            <span className="platform-option-arrow" aria-hidden="true">→</span>
+          </a>
+          <a className="platform-option" href="/api/youtube/connect">
+            <span className="platform-option-mark youtube-mark" aria-hidden="true">▶</span>
+            <span><strong>YouTube</strong><small>Videos with scheduled publishing</small></span>
+            <span className="platform-option-arrow" aria-hidden="true">→</span>
+          </a>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ScheduleSettings({ account, onSaved, onError, platform = "instagram" }) {
   const [times, setTimes] = useState(
     account.schedule_times.map((time) => time.slice(0, 5)),
   );
@@ -323,7 +470,7 @@ function ScheduleSettings({ account, onSaved, onError }) {
     onError("");
     try {
       const response = await fetch(
-        `/api/instagram/accounts/${encodeURIComponent(account.id)}/schedule`,
+        `/api/${platform}/accounts/${encodeURIComponent(account.id)}/schedule`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -477,6 +624,68 @@ function DefaultCaptionSettings({ account, onSaved, onError }) {
             disabled={saving}
           >
             {saving ? "Saving..." : "Save default caption"}
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function YouTubeDescriptionSettings({ account, onSaved, onError }) {
+  const [description, setDescription] = useState(account.default_description || "");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDescription(account.default_description || "");
+  }, [account.id, account.default_description]);
+
+  async function saveDescription() {
+    setSaving(true);
+    onError("");
+    try {
+      const response = await fetch(
+        `/api/youtube/accounts/${encodeURIComponent(account.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ defaultDescription: description }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save the default description.");
+      await onSaved();
+    } catch (saveError) {
+      onError(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <details className="settings-panel settings-disclosure" name="account-settings">
+      <summary>
+        <span>Default description</span>
+        <span className="settings-summary-value">{description.trim() ? "Configured" : "Not set"}</span>
+      </summary>
+      <div className="settings-disclosure-body">
+        <p className="panel-description">Used for queued videos unless you customize one.</p>
+        <textarea
+          className="default-caption-input"
+          aria-label={`Default YouTube description for ${account.title}`}
+          value={description}
+          maxLength={5000}
+          onChange={(event) => setDescription(event.target.value)}
+          placeholder="Write the default video description"
+          rows={4}
+        />
+        {description !== (account.default_description || "") && (
+          <button
+            className="secondary-button save-schedule"
+            type="button"
+            onClick={saveDescription}
+            disabled={saving}
+          >
+            {saving ? "Saving..." : "Save description"}
           </button>
         )}
       </div>

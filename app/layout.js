@@ -2,7 +2,7 @@ import "./globals.css";
 
 export const metadata = {
   title: "Algomedia",
-  description: "Choose a video from Google Drive for Algomedia.",
+  description: "Plan and schedule Instagram and YouTube content from Google Drive.",
 };
 
 export default function RootLayout({ children }) {

@@ -1,0 +1,154 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "../../../../../../lib/auth/server";
+import { getDriveAccessToken, getDriveFileMetadata } from "../../../../../../lib/google/drive";
+import { localDateTimeToDate } from "../../../../../../lib/scheduling/daily-slots";
+
+const MAX_VIDEO_BYTES = 524288000;
+const MAX_TITLE_LENGTH = 100;
+const MAX_DESCRIPTION_LENGTH = 5000;
+
+export async function GET(request, context) {
+  const { user, supabase } = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  const { accountId } = await context.params;
+  const month = new URL(request.url).searchParams.get("month") || "";
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  if (!match || Number(match[1]) < 1000) {
+    return NextResponse.json({ error: "Provide a valid calendar month." }, { status: 400 });
+  }
+
+  const { data: account, error: accountError } = await supabase
+    .from("youtube_accounts")
+    .select("id,title,handle,timezone,schedule_times,drive_folder_name,default_description")
+    .eq("id", accountId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (accountError) throw accountError;
+  if (!account) return NextResponse.json({ error: "Channel not found." }, { status: 404 });
+
+  let start;
+  let end;
+  try {
+    start = localDateTimeToDate(`${match[1]}-${match[2]}-01`, "00:00", account.timezone);
+    const nextMonth = new Date(Date.UTC(Number(match[1]), Number(match[2]), 1));
+    end = localDateTimeToDate(
+      `${nextMonth.getUTCFullYear()}-${String(nextMonth.getUTCMonth() + 1).padStart(2, "0")}-01`,
+      "00:00",
+      account.timezone,
+    );
+  } catch (error) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+
+  const { data: posts, error: postsError } = await supabase
+    .from("scheduled_youtube_posts")
+    .select("id,account_id,drive_file_id,video_name,title,description,scheduled_at,status,youtube_video_id,error_message,published_at,created_at,manually_scheduled")
+    .eq("account_id", account.id)
+    .gte("scheduled_at", start.toISOString())
+    .lt("scheduled_at", end.toISOString())
+    .order("scheduled_at", { ascending: true });
+  if (postsError) throw postsError;
+  return NextResponse.json({ account, posts: posts || [] });
+}
+
+export async function POST(request, context) {
+  const { user, supabase } = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  const { accountId } = await context.params;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
+  if (
+    typeof body?.date !== "string" ||
+    typeof body?.time !== "string" ||
+    typeof body?.driveFileId !== "string" ||
+    !body.driveFileId.trim() ||
+    typeof body?.title !== "string" ||
+    !body.title.trim() ||
+    body.title.trim().length > MAX_TITLE_LENGTH ||
+    /[<>]/.test(body.title) ||
+    (body.descriptionOverride !== undefined && body.descriptionOverride !== null &&
+      (typeof body.descriptionOverride !== "string" || body.descriptionOverride.length > MAX_DESCRIPTION_LENGTH))
+  ) {
+    return NextResponse.json({ error: "Choose one video and provide a title up to 100 characters and description up to 5,000 characters." }, { status: 400 });
+  }
+
+  const { data: account, error: accountError } = await supabase
+    .from("youtube_accounts")
+    .select("id,timezone,schedule_times")
+    .eq("id", accountId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (accountError) throw accountError;
+  if (!account) return NextResponse.json({ error: "Channel not found." }, { status: 404 });
+  if (!(account.schedule_times || []).some((time) => time.slice(0, 5) === body.time)) {
+    return NextResponse.json({ error: "Choose one of this channel’s configured posting times." }, { status: 400 });
+  }
+
+  let scheduledAt;
+  try {
+    scheduledAt = localDateTimeToDate(body.date, body.time, account.timezone);
+  } catch (error) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+  if (scheduledAt.getTime() <= Date.now()) {
+    return NextResponse.json({ error: "Choose a future date and posting time." }, { status: 400 });
+  }
+
+  const { data: occupied, error: occupiedError } = await supabase
+    .from("scheduled_youtube_posts")
+    .select("id")
+    .eq("account_id", account.id)
+    .eq("scheduled_at", scheduledAt.toISOString())
+    .in("status", ["queued", "processing", "published"])
+    .limit(1)
+    .maybeSingle();
+  if (occupiedError) throw occupiedError;
+  if (occupied) return NextResponse.json({ error: "That posting time is already used for this channel." }, { status: 409 });
+
+  let metadata;
+  try {
+    const driveToken = await getDriveAccessToken(user.id);
+    metadata = await getDriveFileMetadata(driveToken, body.driveFileId.trim());
+  } catch (error) {
+    return NextResponse.json({ error: error.message || "Could not access the selected Drive video." }, { status: 502 });
+  }
+  if (metadata.trashed || !metadata.mimeType?.startsWith("video/")) {
+    return NextResponse.json({ error: "Choose a video file that is still available in Google Drive." }, { status: 400 });
+  }
+  if (Number(metadata.size || 0) > MAX_VIDEO_BYTES) {
+    return NextResponse.json({ error: "The video is larger than the 500 MB upload limit." }, { status: 400 });
+  }
+
+  const { data: existing, error: existingError } = await supabase
+    .from("scheduled_youtube_posts")
+    .select("id")
+    .eq("account_id", account.id)
+    .eq("drive_file_id", metadata.id)
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (existing) return NextResponse.json({ error: "This Drive video is already in this channel’s schedule." }, { status: 409 });
+
+  const { data: post, error: insertError } = await supabase
+    .from("scheduled_youtube_posts")
+    .insert({
+      account_id: account.id,
+      user_id: user.id,
+      drive_file_id: metadata.id,
+      video_name: metadata.name,
+      title: body.title.trim(),
+      description: body.descriptionOverride ?? null,
+      scheduled_at: scheduledAt.toISOString(),
+      manually_scheduled: true,
+    })
+    .select("id,scheduled_at")
+    .single();
+  if (insertError?.code === "23505") {
+    return NextResponse.json({ error: "This Drive video is already in this channel’s schedule." }, { status: 409 });
+  }
+  if (insertError) throw insertError;
+  return NextResponse.json({ id: post.id, scheduledAt: post.scheduled_at }, { status: 201 });
+}

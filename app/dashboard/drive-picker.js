@@ -35,7 +35,12 @@ export function loadPickerScript() {
   });
 }
 
-export default function DrivePicker({ accountId, folderName, onFolderSaved }) {
+export default function DrivePicker({
+  accountId,
+  folderName,
+  folderEndpoint,
+  onFolderSaved,
+}) {
   const [pickerReady, setPickerReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -103,7 +108,7 @@ export default function DrivePicker({ accountId, folderName, onFolderSaved }) {
           setLoading(true);
           try {
             const response = await fetch(
-              `/api/instagram/accounts/${encodeURIComponent(accountId)}/folder`,
+              folderEndpoint || `/api/instagram/accounts/${encodeURIComponent(accountId)}/folder`,
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },

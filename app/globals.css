@@ -2268,6 +2268,197 @@ footer {
   }
 }
 
+.platform-picker-backdrop {
+  position: fixed;
+  z-index: 1100;
+  inset: 0;
+  display: grid;
+  overflow-y: auto;
+  place-items: center;
+  padding: 20px;
+  background: rgba(27, 32, 28, 0.48);
+  backdrop-filter: blur(3px);
+}
+
+.platform-picker-modal {
+  width: min(100%, 520px);
+  padding: 26px;
+  border: 1px solid #e2e6e0;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(14, 20, 16, 0.2);
+}
+
+.platform-picker-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.platform-picker-heading .eyebrow {
+  margin: 0 0 8px;
+}
+
+.platform-picker-heading h2 {
+  margin: 0;
+  font-size: 23px;
+  letter-spacing: -0.03em;
+}
+
+.platform-picker-heading .panel-description {
+  margin: 7px 0 0;
+  font-size: 13px;
+}
+
+.modal-dismiss {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #e3e6e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #505851;
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.platform-picker-options {
+  display: grid;
+  gap: 10px;
+}
+
+.platform-option {
+  display: flex;
+  min-height: 76px;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 15px;
+  border: 1px solid #e3e6e1;
+  border-radius: 11px;
+  background: #fff;
+  color: #202521;
+  text-decoration: none;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+
+.platform-option:hover {
+  transform: translateY(-1px);
+  border-color: #b8c7b9;
+  background: #fbfcfa;
+}
+
+.platform-option-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 11px;
+  font-size: 21px;
+}
+
+.instagram-mark {
+  background: #f7efea;
+  color: #a95843;
+}
+
+.youtube-mark {
+  background: #fbefef;
+  color: #bd3434;
+  font-size: 16px;
+}
+
+.platform-option > span:nth-child(2) {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.platform-option strong {
+  font-size: 15px;
+}
+
+.platform-option small {
+  color: #747b75;
+  font-size: 12px;
+}
+
+.platform-option-arrow {
+  margin-left: auto;
+  color: #747b75;
+  font-size: 19px;
+}
+
+.youtube-selected-video,
+.youtube-post-field {
+  display: grid;
+  gap: 8px;
+  color: #4c554e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.youtube-selected-video strong {
+  overflow-wrap: anywhere;
+  color: #202521;
+  font-size: 13px;
+}
+
+.youtube-selected-video input,
+.youtube-post-field input,
+.youtube-post-field textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px;
+  border: 1px solid #dfe3dd;
+  border-radius: 8px;
+  background: #fff;
+  color: #202521;
+  font: inherit;
+  font-size: 13px;
+}
+
+.youtube-post-field textarea {
+  resize: vertical;
+}
+
+.youtube-post-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.youtube-post-summary > div:last-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.youtube-post-summary .muted-copy {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.youtube-post-card {
+  display: grid;
+  gap: 13px;
+}
+
+@media (max-width: 540px) {
+  .platform-picker-modal {
+    padding: 22px 18px;
+  }
+
+  .platform-option {
+    gap: 10px;
+    padding: 11px;
+  }
+}
+
 /* Shared visual system: calm neutrals, clear type, and restrained accent color. */
 :root {
   color-scheme: light;

@@ -1,8 +1,8 @@
 # Algomedia
 
-Algomedia is a Next.js application for scheduling Instagram photos, Reels, and carousels from Google Drive. Supabase provides email/password authentication, application sessions, database access, and scheduled-post storage. Firebase is used only for the Google sign-in step; its Google ID token is exchanged for a Supabase session.
+Algomedia is a Next.js application for scheduling Instagram photos, Reels, and carousels, plus YouTube videos, from Google Drive. Supabase provides email/password authentication, application sessions, database access, and scheduled-post storage. Firebase is used only for the Google sign-in step; its Google ID token is exchanged for a Supabase session.
 
-Each connected Instagram professional account has its own monthly calendar, default caption, daily posting times, time zone, and publishing history. Existing Drive-folder video queues remain supported. Supabase Cron calls the Vercel publishing endpoint to process due posts.
+Each connected Instagram account or YouTube channel has its own monthly calendar, daily posting times, time zone, and publishing history. Drive-folder videos are added to automatic queues. Supabase Cron calls the publishing endpoint to upload due content.
 
 ## Requirements
 
@@ -10,6 +10,7 @@ Each connected Instagram professional account has its own monthly calendar, defa
 - A Supabase project
 - A Firebase project with Google Authentication enabled
 - A Google Cloud project with the Google Drive API and Google Picker API enabled
+- The YouTube Data API v3 enabled in the same Google Cloud project
 - A Meta developer app configured for Instagram API with Unified Login, and an Instagram professional account
 - A Vercel project for production hosting
 
@@ -25,12 +26,14 @@ Each connected Instagram professional account has its own monthly calendar, defa
    - Create an API key restricted to the Google Picker API and your local/production website origins. Set it as `NEXT_PUBLIC_GOOGLE_API_KEY`.
    - Set `NEXT_PUBLIC_GOOGLE_APP_ID` to the Google Cloud project number.
    - If the OAuth consent screen is in Testing mode, Google's refresh tokens for external users can expire after seven days. Move the app to an appropriate production/publishing status before relying on unattended Drive access.
+   - Add `http://localhost:3000/api/youtube/callback` and the production `/api/youtube/callback` URL as authorized redirect URIs for the same OAuth client.
+   - YouTube connection requests the `youtube.upload` and `youtube.readonly` scopes. Complete Google's OAuth consent-screen verification and publishing requirements before connecting users outside your test group.
 5. In Meta for Developers, select a **Business** app configured with **Instagram API with Unified Login**:
    - Create a configuration with `instagram_basic` and `instagram_content_publish`, and choose the Instagram professional-account asset. Do not request Facebook Pages or ad accounts for this workflow.
    - Register the HTTPS callback URL `https://<your-domain>/api/meta/callback` in the configuration. For local testing, use an HTTPS tunnel and set `APP_URL` to that tunnel origin; Meta does not accept `http://localhost` here.
    - Set `META_APP_ID`, `META_APP_SECRET`, and `META_LOGIN_CONFIG_ID`. The Meta App ID and App Secret are under **App settings > Basic**. The Configuration ID appears in the selected Unified Login configuration.
    - Unified Login lets each user choose Instagram or Facebook login; users do not need a Facebook account or Page if they choose Instagram. They must have an Instagram **Business** or **Creator** account and access to a business portfolio. Meta requires Advanced Access and app review before users outside the app's roles can connect.
-6. Apply [the initial Supabase migration](./supabase/migrations/20261207143000_social_publishing.sql), [the Unified Login schema migration](./supabase/migrations/20261207160000_instagram_login.sql), and [the calendar/media migration](./supabase/migrations/20261208110000_calendar_media.sql), in the Supabase SQL Editor. These create the account/queue tables, access policies, private media bucket, queue-claim function, Unified Login metadata, account captions, and ordered media attachments for photo/video carousels.
+6. Apply [the initial Supabase migration](./supabase/migrations/20261207143000_social_publishing.sql), [the Unified Login schema migration](./supabase/migrations/20261207160000_instagram_login.sql), [the calendar/media migration](./supabase/migrations/20261208110000_calendar_media.sql), and [the YouTube scheduling migration](./supabase/migrations/20261208120000_youtube_scheduling.sql), in the Supabase SQL Editor. These create the account/queue tables, access policies, private media bucket, queue-claim functions, Unified Login metadata, account defaults, and scheduled YouTube channel storage.
 7. Set the server-only variables:
    - `SUPABASE_SERVICE_ROLE_KEY`: the Supabase service-role key. Never prefix it with `NEXT_PUBLIC_`.
    - `TOKEN_ENCRYPTION_KEY`: generate a base64-encoded 32-byte key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Set it in local and Vercel server environments, and keep the same value so stored tokens remain decryptable.
@@ -44,7 +47,7 @@ Each connected Instagram professional account has its own monthly calendar, defa
    npm run dev
    ```
 
-Open `http://localhost:3000`. Sign in, connect an Instagram account, and use its calendar to add posts from Drive. You can also configure a default caption, daily posting times, and time zone. Existing folder imports continue to queue videos automatically. Single images must be JPEG; one post can contain up to 10 photos/videos.
+Open `http://localhost:3000`. Sign in, choose **Add account**, then connect Instagram or YouTube. Each channel can use a Drive folder for automatic scheduling and a calendar for manually scheduled posts. YouTube videos are uploaded privately within 24 hours of their scheduled time, then YouTube publishes them at that time. Algomedia currently caps a YouTube upload at 500 MB.
 
 ## Environment variables
 
@@ -71,8 +74,9 @@ Open `http://localhost:3000`. Sign in, connect an Instagram account, and use its
 1. Deploy the application to Vercel. Add all required variables from `.env.example` to the Vercel project's environment settings. Use production OAuth callback URLs:
    - Google Drive: `https://<your-domain>/api/drive/callback`
    - Instagram Unified Login: `https://<your-domain>/api/meta/callback`
+   - YouTube: `https://<your-domain>/api/youtube/callback`
 2. Add the production origin and callback URLs to the relevant Google, Firebase, Supabase, and Instagram Unified Login settings. Set `APP_URL` to `https://<your-domain>` and redeploy after changing Vercel variables.
 3. In the Supabase SQL Editor, run [the scheduler setup](./supabase/scheduler.sql) once. Replace the Vercel URL and cron-secret placeholders with the production endpoint and the exact `CRON_SECRET` configured in Vercel. The script uses Supabase Vault for those values and schedules a check every minute.
 4. Confirm the cron job is running in Supabase's Cron dashboard. A post is published when its schedule is due and the Vercel endpoint can access Drive, Supabase Storage, and the Meta Graph API.
 
-The publishing route allows up to 300 seconds per invocation and processes one scheduled post per call. It stages selected Drive media in private Supabase Storage, gives Meta time-limited signed URLs, and removes temporary media after publication or a handled failure. Platform plan limits apply. Posts are retried by the worker if a process is interrupted before it saves progress.
+The publishing route allows up to 300 seconds per invocation and processes one Instagram post and one YouTube video per call. Instagram media is staged in private Supabase Storage. YouTube uses resumable uploads and stores its encrypted upload-session URI so interrupted transfers can continue. YouTube API uploads must meet Google's OAuth, quota, and channel requirements.

@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { loadPickerScript } from "./drive-picker";
 
-const PICKER_MIME_TYPES = "image/jpeg,video/mp4,video/quicktime";
+const DEFAULT_PICKER_MIME_TYPES = "image/jpeg,video/mp4,video/quicktime";
+const VIDEO_PICKER_MIME_TYPES = "video/mp4,video/quicktime";
 
-export default function DriveMediaPicker({ onSelected, disabled }) {
+export default function DriveMediaPicker({ onSelected, disabled, multiple = true, videoOnly = false }) {
   const [pickerReady, setPickerReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -58,14 +59,13 @@ export default function DriveMediaPicker({ onSelected, disabled }) {
       );
       mediaView
         .setIncludeFolders(false)
-        .setMimeTypes(PICKER_MIME_TYPES);
+        .setMimeTypes(videoOnly ? VIDEO_PICKER_MIME_TYPES : DEFAULT_PICKER_MIME_TYPES);
 
-      const picker = new window.google.picker.PickerBuilder()
+      const pickerBuilder = new window.google.picker.PickerBuilder()
         .setDeveloperKey(apiKey)
         .setAppId(appId)
         .setOAuthToken(tokenResult.accessToken)
         .setOrigin(window.location.origin)
-        .enableFeature(window.google.picker.Feature.MULTISELECT_ENABLED)
         .addView(mediaView)
         .setCallback((data) => {
           if (data.action !== window.google.picker.Action.PICKED) return;
@@ -76,8 +76,9 @@ export default function DriveMediaPicker({ onSelected, disabled }) {
           }));
           onSelected(selected);
           setLoading(false);
-        })
-        .build();
+        });
+      if (multiple) pickerBuilder.enableFeature(window.google.picker.Feature.MULTISELECT_ENABLED);
+      const picker = pickerBuilder.build();
 
       picker.setVisible(true);
       setLoading(false);
@@ -103,7 +104,11 @@ export default function DriveMediaPicker({ onSelected, disabled }) {
       >
         {loading ? "Opening Google Drive…" : "Choose from Google Drive"}
       </button>
-      <p className="setup-hint">JPEG photos and MP4/MOV videos; select up to 10 for a carousel.</p>
+      <p className="setup-hint">
+        {videoOnly
+          ? "Choose one MP4 or MOV video for this YouTube post."
+          : "JPEG photos and MP4/MOV videos; select up to 10 for a carousel."}
+      </p>
     </div>
   );
 }

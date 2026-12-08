@@ -47,7 +47,7 @@ function monthLabel(month) {
   }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
 }
 
-export default function Calendar({ account, refreshKey, onSelectDate }) {
+export default function Calendar({ account, refreshKey, onSelectDate, platform = "instagram" }) {
   const [month, setMonth] = useState(() => getMonthInTimeZone(account.timezone));
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -58,7 +58,7 @@ export default function Calendar({ account, refreshKey, onSelectDate }) {
       setLoading(true);
       setError("");
       try {
-        const result = await getCalendarData(account.id, month);
+        const result = await getCalendarData(account.id, month, { platform });
         if (active) setPosts(result.posts);
       } catch (loadError) {
         if (active) setError(loadError.message);
@@ -70,7 +70,7 @@ export default function Calendar({ account, refreshKey, onSelectDate }) {
     return () => {
       active = false;
     };
-  }, [account.id, month, refreshKey]);
+  }, [account.id, month, platform, refreshKey]);
 
   const postsByDate = useMemo(() => {
     const grouped = new Map();
@@ -102,7 +102,7 @@ export default function Calendar({ account, refreshKey, onSelectDate }) {
           <p className="eyebrow">POSTING CALENDAR</p>
           <h3>@{account.username}</h3>
           <p className="panel-description">
-            Select a date to review, edit, or add posts. Times use {account.timezone}.
+            Select a date to review or schedule {platform === "youtube" ? "videos" : "posts"}. Times use {account.timezone}.
           </p>
         </div>
         <div className="calendar-controls" aria-label="Calendar month controls">
@@ -177,7 +177,7 @@ export default function Calendar({ account, refreshKey, onSelectDate }) {
                   </span>
                 </>
               ) : (
-                <span className="calendar-day-empty">Add post</span>
+                <span className="calendar-day-empty">Add {platform === "youtube" ? "video" : "post"}</span>
               )}
             </button>
           );

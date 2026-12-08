@@ -1,12 +1,12 @@
 const CALENDAR_CACHE_TTL = 30_000;
 const calendarEntries = new Map();
 
-function cacheKey(accountId, month) {
-  return `${accountId}:${month}`;
+function cacheKey(platform, accountId, month) {
+  return `${platform}:${accountId}:${month}`;
 }
 
-export async function getCalendarData(accountId, month, { force = false } = {}) {
-  const key = cacheKey(accountId, month);
+export async function getCalendarData(accountId, month, { force = false, platform = "instagram" } = {}) {
+  const key = cacheKey(platform, accountId, month);
   const current = calendarEntries.get(key);
 
   if (!force && current?.data && current.expiresAt > Date.now()) {
@@ -17,7 +17,7 @@ export async function getCalendarData(accountId, month, { force = false } = {}) 
   const requestToken = Symbol(key);
   const promise = (async () => {
     const response = await fetch(
-      `/api/instagram/accounts/${encodeURIComponent(accountId)}/calendar?month=${month}`,
+      `/api/${platform}/accounts/${encodeURIComponent(accountId)}/calendar?month=${month}`,
       { cache: "no-store" },
     );
     const responseText = await response.text();
@@ -62,13 +62,14 @@ export async function getCalendarData(accountId, month, { force = false } = {}) 
 }
 
 export function invalidateCalendarData(accountId, month) {
-  if (accountId && month) {
-    calendarEntries.delete(cacheKey(accountId, month));
-    return;
-  }
-
   for (const key of calendarEntries.keys()) {
-    if (!accountId || key.startsWith(`${accountId}:`)) calendarEntries.delete(key);
+    const [, entryAccountId, entryMonth] = key.split(":");
+    if (
+      (!accountId || accountId === entryAccountId) &&
+      (!month || month === entryMonth)
+    ) {
+      calendarEntries.delete(key);
+    }
   }
 }
 

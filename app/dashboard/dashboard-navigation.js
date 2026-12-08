@@ -53,7 +53,7 @@ export function AccountSidebar({
   onSelectAccount,
 }) {
   return (
-    <aside className="account-list" aria-label="Connected Instagram accounts">
+    <aside className="account-list" aria-label="Connected social accounts">
       <div className="account-list-heading">
         <h2>Accounts</h2>
         <span>{accounts.length}</span>
@@ -73,10 +73,12 @@ export function AccountSidebar({
           onClick={() => onSelectAccount(account.id)}
         >
           <span className="account-avatar" aria-hidden="true">
-            {account.username.slice(0, 1).toUpperCase()}
+            {(account.username || account.title || "A").slice(0, 1).toUpperCase()}
           </span>
           <span className="account-list-copy">
-            <strong>@{account.username}</strong>
+              <strong>
+                {account.platform === "youtube" ? account.title : `@${account.username}`}
+              </strong>
             <span>
               {account.counts?.queued || 0} queued · {account.counts?.published || 0} posted
             </span>
