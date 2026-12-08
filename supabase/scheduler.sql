@@ -2,7 +2,7 @@ create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net with schema extensions;
 
 select vault.create_secret(
-  'https://YOUR-VERCEL-DOMAIN/api/cron/publish',
+  'https://algomedia-one.vercel.app/api/cron/publish',
   'algomedia-cron-url'
 );
 

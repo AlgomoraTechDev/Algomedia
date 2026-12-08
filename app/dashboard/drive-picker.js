@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 const GOOGLE_API_SCRIPT = "https://apis.google.com/js/api.js";
 
-function loadPickerScript() {
+export function loadPickerScript() {
   return new Promise((resolve, reject) => {
     const existing = document.getElementById("google-picker-api");
     if (existing) {
@@ -117,7 +117,7 @@ export default function DrivePicker({ accountId, folderName, onFolderSaved }) {
             if (!response.ok) {
               throw new Error(result.error || "Could not queue folder videos.");
             }
-            onFolderSaved(result);
+            await onFolderSaved(result);
           } catch (saveError) {
             setError(saveError.message);
           } finally {

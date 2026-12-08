@@ -3,7 +3,7 @@ import { createClient } from "../../lib/supabase/server";
 import { isSupabaseConfigured } from "../../lib/supabase/config";
 import Dashboard from "./dashboard";
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }) {
   if (!isSupabaseConfigured()) {
     return (
       <main className="page-shell">
@@ -27,5 +27,8 @@ export default async function DashboardPage() {
   if (error) throw error;
   if (!user) redirect("/");
 
-  return <Dashboard email={user.email || ""} />;
+  const query = await searchParams;
+  const initialAccountId =
+    typeof query?.account === "string" ? query.account : "";
+  return <Dashboard email={user.email || ""} initialAccountId={initialAccountId} />;
 }

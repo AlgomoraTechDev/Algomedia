@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../../../lib/auth/server";
 import { getDriveAccessToken, listVideosInFolder } from "../../../../../../lib/google/drive";
-import { getNextDailySlot } from "../../../../../../lib/scheduling/daily-slots";
+import { getNextAvailableDailySlot } from "../../../../../../lib/scheduling/daily-slots";
 
 export async function POST(request, context) {
   const { user, supabase } = await getCurrentUser();
@@ -83,7 +83,7 @@ export async function POST(request, context) {
 
   const { data: existingPosts, error: existingError } = await supabase
     .from("scheduled_posts")
-    .select("drive_file_id")
+    .select("drive_file_id,scheduled_at,status")
     .eq("account_id", account.id);
   if (existingError) {
     logFolderError("scheduled post lookup", existingError);
@@ -94,22 +94,29 @@ export async function POST(request, context) {
   }
 
   const existingIds = new Set((existingPosts || []).map((post) => post.drive_file_id));
+  const occupiedSlots = new Set(
+    (existingPosts || [])
+      .filter((post) => ["queued", "processing", "published"].includes(post.status))
+      .map((post) => new Date(post.scheduled_at).getTime()),
+  );
   const newVideos = videos.filter((video) => !existingIds.has(video.id));
   let nextTime = new Date();
   let posts;
   try {
     posts = newVideos.map((video) => {
-      nextTime = getNextDailySlot(
+      nextTime = getNextAvailableDailySlot(
         nextTime,
         account.schedule_times,
         account.timezone,
+        occupiedSlots,
       );
+      occupiedSlots.add(nextTime.getTime());
       return {
         account_id: account.id,
         user_id: user.id,
         drive_file_id: video.id,
         video_name: video.name,
-        caption: video.name.replace(/\.[^.]+$/, ""),
+        caption: null,
         scheduled_at: nextTime.toISOString(),
       };
     });

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
+import Calendar from "./calendar";
+import { AccountSidebar, DashboardHeader } from "./dashboard-navigation";
 import DrivePicker from "./drive-picker";
 
 const OAUTH_ERRORS = {
@@ -24,16 +25,15 @@ const OAUTH_ERRORS = {
   "google-refresh-token": "Google did not provide offline access. Reconnect Drive and approve access.",
 };
 
-export default function Dashboard({ email }) {
-  const router = useRouter();
+export default function Dashboard({ email, initialAccountId = "" }) {
   const [accounts, setAccounts] = useState([]);
-  const [selectedId, setSelectedId] = useState("");
-  const [posts, setPosts] = useState([]);
+  const [selectedId, setSelectedId] = useState(initialAccountId);
   const [driveStatus, setDriveStatus] = useState({ connected: false });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [calendarRefresh, setCalendarRefresh] = useState(0);
 
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === selectedId) || null,
@@ -68,26 +68,14 @@ export default function Dashboard({ email }) {
       counts: counts.get(account.id) || { queued: 0, published: 0, failed: 0 },
     }));
     setAccounts(withCounts);
-    setSelectedId((current) =>
-      withCounts.some((account) => account.id === current)
-        ? current
-        : withCounts[0]?.id || "",
-    );
-  }, []);
-
-  const loadPosts = useCallback(async (accountId) => {
-    if (!accountId) {
-      setPosts([]);
-      return;
-    }
-    const { data, error: postsError } = await createClient()
-      .from("scheduled_posts")
-      .select("id,video_name,caption,scheduled_at,status,error_message,published_at,created_at")
-      .eq("account_id", accountId)
-      .order("scheduled_at", { ascending: true });
-    if (postsError) throw postsError;
-    setPosts(data || []);
-  }, []);
+    setSelectedId((current) => {
+      if (withCounts.some((account) => account.id === current)) return current;
+      if (withCounts.some((account) => account.id === initialAccountId)) {
+        return initialAccountId;
+      }
+      return withCounts[0]?.id || "";
+    });
+  }, [initialAccountId]);
 
   useEffect(() => {
     let active = true;
@@ -117,37 +105,17 @@ export default function Dashboard({ email }) {
     };
   }, [loadAccounts]);
 
-  useEffect(() => {
-    let active = true;
-    loadPosts(selectedId).catch((loadError) => {
-      if (active) setError(loadError.message);
-    });
-    return () => {
-      active = false;
-    };
-  }, [selectedId, loadPosts]);
-
-  async function handleSignOut() {
-    setError("");
-    setBusy(true);
-    try {
-      const { error: signOutError } = await createClient().auth.signOut();
-      if (signOutError) throw signOutError;
-      router.replace("/");
-      router.refresh();
-    } catch (signOutError) {
-      setError(signOutError.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function refreshDashboard(accountId) {
-    await Promise.all([loadAccounts(), loadPosts(accountId)]);
+  async function refreshDashboard() {
+    await loadAccounts();
+    setCalendarRefresh((current) => current + 1);
   }
 
   async function removeAccount(account) {
-    if (!window.confirm(`Disconnect @${account.username} and remove its queue/history?`)) {
+    if (
+      !window.confirm(
+        `Disconnect @${account.username}? This permanently removes its scheduled queue and published history from Algomedia. It will not delete posts already published on Instagram or files in Google Drive.`,
+      )
+    ) {
       return;
     }
 
@@ -171,30 +139,14 @@ export default function Dashboard({ email }) {
 
   return (
     <main className="dashboard-page">
-      <header className="dashboard-header">
-        <a className="dashboard-brand" href="/dashboard">
-          <span className="brand-mark" aria-hidden="true">A</span>
-          <span>ALGOMEDIA</span>
-        </a>
-        <div className="account-controls">
-          <span className="account-email">{email}</span>
-          <button
-            className="sign-out-button"
-            type="button"
-            onClick={handleSignOut}
-            disabled={busy}
-          >
-            {busy ? "Signing out..." : "Sign out"}
-          </button>
-        </div>
-      </header>
+      <DashboardHeader email={email} onError={setError} />
 
       <section className="workspace-heading">
         <div>
           <p className="eyebrow">PUBLISHING WORKSPACE</p>
-          <h1>Instagram accounts</h1>
+          <h1>Content calendar</h1>
           <p className="intro">
-            Connect accounts, assign each its own Drive folder, and track its posting queue.
+            Plan posts by account and keep every publishing date in view.
           </p>
         </div>
         <div className="workspace-actions">
@@ -216,40 +168,16 @@ export default function Dashboard({ email }) {
       )}
 
       <div className="account-workspace">
-        <aside className="account-list" aria-label="Connected Instagram accounts">
-          <div className="account-list-heading">
-            <h2>Accounts</h2>
-            <span>{accounts.length}</span>
-          </div>
-          {loading && <p className="empty-copy">Loading accounts...</p>}
-          {!loading && accounts.length === 0 && (
-            <p className="empty-copy">
-              No accounts connected yet. Connect a professional Instagram account to start.
-            </p>
-          )}
-          {accounts.map((account) => (
-            <button
-              className={`account-list-item${account.id === selectedId ? " is-active" : ""}`}
-              key={account.id}
-              type="button"
-              onClick={() => {
-                setSelectedId(account.id);
-                setError("");
-                setNotice("");
-              }}
-            >
-              <span className="account-avatar" aria-hidden="true">
-                {account.username.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="account-list-copy">
-                <strong>@{account.username}</strong>
-                <span>
-                  {account.counts.queued} queued · {account.counts.published} posted
-                </span>
-              </span>
-            </button>
-          ))}
-        </aside>
+        <AccountSidebar
+          accounts={accounts}
+          selectedId={selectedId}
+          loading={loading}
+          onSelectAccount={(accountId) => {
+            setSelectedId(accountId);
+            setError("");
+            setNotice("");
+          }}
+        />
 
         <section className="account-detail" aria-live="polite">
           {!selectedAccount ? (
@@ -262,20 +190,29 @@ export default function Dashboard({ email }) {
             <>
               <div className="account-detail-heading">
                 <div>
-                  <p className="eyebrow">ACCOUNT QUEUE</p>
+                  <p className="eyebrow">INSTAGRAM ACCOUNT</p>
                   <h2>@{selectedAccount.username}</h2>
                   <p className="muted-copy">
                     {selectedAccount.counts.queued} queued · {selectedAccount.counts.published} published · {selectedAccount.counts.failed} failed
                   </p>
                 </div>
-                <button
-                  className="text-button disconnect-button"
-                  type="button"
-                  onClick={() => removeAccount(selectedAccount)}
-                  disabled={busy}
-                >
-                  Disconnect
-                </button>
+                <div className="account-heading-actions">
+                  <button
+                    className="text-button"
+                    type="button"
+                    onClick={() => setCalendarRefresh((current) => current + 1)}
+                  >
+                    Refresh calendar
+                  </button>
+                  <button
+                    className="text-button disconnect-button"
+                    type="button"
+                    onClick={() => removeAccount(selectedAccount)}
+                    disabled={busy}
+                  >
+                    Disconnect
+                  </button>
+                </div>
               </div>
 
               <div className="account-settings-grid">
@@ -305,45 +242,26 @@ export default function Dashboard({ email }) {
                 <ScheduleSettings
                   account={selectedAccount}
                   onSaved={async () => {
-                    await refreshDashboard(selectedAccount.id);
-                    setNotice("Daily posting times updated and queued posts rescheduled.");
+                    await refreshDashboard();
+                    setNotice("Daily posting times updated. Manual calendar posts keep their scheduled times.");
+                  }}
+                  onError={setError}
+                />
+                <DefaultCaptionSettings
+                  account={selectedAccount}
+                  onSaved={async () => {
+                    await loadAccounts();
+                    setNotice("Account default caption saved.");
                   }}
                   onError={setError}
                 />
               </div>
 
-              <section className="queue-panel">
-                <div className="queue-heading">
-                  <div>
-                    <h3>Queue &amp; history</h3>
-                    <p className="panel-description">
-                      Published items stay here as history. Failed items can be retried.
-                    </p>
-                  </div>
-                  <button
-                    className="text-button"
-                    type="button"
-                    onClick={() => refreshDashboard(selectedAccount.id)}
-                  >
-                    Refresh
-                  </button>
-                </div>
-                {posts.length === 0 ? (
-                  <p className="empty-copy">Choose a Drive folder to add videos to this account’s queue.</p>
-                ) : (
-                  <div className="queue-list">
-                    {posts.map((post) => (
-                      <QueueItem
-                        key={post.id}
-                        post={post}
-                        timezone={selectedAccount.timezone}
-                        onChange={() => refreshDashboard(selectedAccount.id)}
-                        onError={setError}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
+              <Calendar
+                key={selectedAccount.id}
+                account={selectedAccount}
+                refreshKey={calendarRefresh}
+              />
             </>
           )}
         </section>
@@ -460,31 +378,31 @@ function ScheduleSettings({ account, onSaved, onError }) {
   );
 }
 
-function QueueItem({ post, timezone, onChange, onError }) {
-  const [caption, setCaption] = useState(post.caption);
+function DefaultCaptionSettings({ account, onSaved, onError }) {
+  const [caption, setCaption] = useState(account.default_caption || "");
   const [saving, setSaving] = useState(false);
-  const scheduledAt = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: timezone,
-  }).format(new Date(post.scheduled_at));
 
   useEffect(() => {
-    setCaption(post.caption);
-  }, [post.caption]);
+    setCaption(account.default_caption || "");
+  }, [account.id, account.default_caption]);
 
-  async function updatePost(changes) {
+  async function saveDefaultCaption() {
     setSaving(true);
     onError("");
     try {
-      const response = await fetch(`/api/instagram/posts/${encodeURIComponent(post.id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(changes),
-      });
+      const response = await fetch(
+        `/api/instagram/accounts/${encodeURIComponent(account.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ defaultCaption: caption }),
+        },
+      );
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not update post.");
-      await onChange();
+      if (!response.ok) {
+        throw new Error(result.error || "Could not save the default caption.");
+      }
+      await onSaved();
     } catch (error) {
       onError(error.message);
     } finally {
@@ -493,58 +411,30 @@ function QueueItem({ post, timezone, onChange, onError }) {
   }
 
   return (
-    <article className="queue-item">
-      <div className="queue-video-icon" aria-hidden="true">▶</div>
-      <div className="queue-item-main">
-        <div className="queue-item-title">
-          <strong>{post.video_name}</strong>
-          <span className={`status-pill status-${post.status}`}>{post.status}</span>
-        </div>
-        <p className="queue-date">
-          {post.status === "published" && post.published_at
-            ? `Published ${new Intl.DateTimeFormat(undefined, {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: timezone,
-              }).format(new Date(post.published_at))}`
-            : `Scheduled ${scheduledAt}`}
-        </p>
-        {post.status !== "published" && (
-          <textarea
-            aria-label={`Caption for ${post.video_name}`}
-            value={caption}
-            maxLength={2200}
-            onChange={(event) => setCaption(event.target.value)}
-            placeholder="Write an Instagram caption"
-            rows={2}
-          />
-        )}
-        {post.error_message && (
-          <p className="queue-error">{post.error_message}</p>
-        )}
-      </div>
-      <div className="queue-item-actions">
-        {post.status !== "published" && caption !== post.caption && (
-          <button
-            className="text-button"
-            type="button"
-            onClick={() => updatePost({ caption })}
-            disabled={saving}
-          >
-            Save caption
-          </button>
-        )}
-        {post.status === "failed" && (
-          <button
-            className="text-button"
-            type="button"
-            onClick={() => updatePost({ status: "queued" })}
-            disabled={saving}
-          >
-            Retry
-          </button>
-        )}
-      </div>
-    </article>
+    <section className="settings-panel">
+      <h3>Default caption</h3>
+      <p className="panel-description">
+        Posts use this caption unless you customize one. Unedited posts store no caption copy.
+      </p>
+      <textarea
+        className="default-caption-input"
+        aria-label={`Default caption for @${account.username}`}
+        value={caption}
+        maxLength={2200}
+        onChange={(event) => setCaption(event.target.value)}
+        placeholder="Write the default caption for this account"
+        rows={3}
+      />
+      {caption !== (account.default_caption || "") && (
+        <button
+          className="secondary-button save-schedule"
+          type="button"
+          onClick={saveDefaultCaption}
+          disabled={saving}
+        >
+          {saving ? "Saving..." : "Save default caption"}
+        </button>
+      )}
+    </section>
   );
 }

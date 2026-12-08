@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../../../lib/auth/server";
-import { getNextDailySlot } from "../../../../../../lib/scheduling/daily-slots";
+import { getNextAvailableDailySlot } from "../../../../../../lib/scheduling/daily-slots";
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -85,17 +85,31 @@ export async function PATCH(request, context) {
     );
   }
 
-  const { data: queuedPosts, error: postsError } = await supabase
+  const { data: scheduledPosts, error: postsError } = await supabase
     .from("scheduled_posts")
-    .select("id")
+    .select("id,scheduled_at,status,manually_scheduled")
     .eq("account_id", account.id)
-    .eq("status", "queued")
+    .in("status", ["queued", "processing", "published"])
     .order("scheduled_at");
   if (postsError) throw postsError;
 
+  const queuedPosts = (scheduledPosts || []).filter(
+    (post) => post.status === "queued" && !post.manually_scheduled,
+  );
+  const occupiedSlots = new Set(
+    (scheduledPosts || [])
+      .filter((post) => post.status !== "queued" || post.manually_scheduled)
+      .map((post) => new Date(post.scheduled_at).getTime()),
+  );
   let nextTime = new Date();
   for (const post of queuedPosts || []) {
-    nextTime = getNextDailySlot(nextTime, times, body.timezone);
+    nextTime = getNextAvailableDailySlot(
+      nextTime,
+      times,
+      body.timezone,
+      occupiedSlots,
+    );
+    occupiedSlots.add(nextTime.getTime());
     const { data: updatedPost, error: postUpdateError } = await supabase
       .from("scheduled_posts")
       .update({ scheduled_at: nextTime.toISOString() })
@@ -121,7 +135,7 @@ export async function PATCH(request, context) {
   return NextResponse.json({
     times: savedTimes,
     timezone: updatedAccount.timezone,
-    rescheduledCount: queuedPosts?.length || 0,
+    rescheduledCount: queuedPosts.length,
   });
 }
 

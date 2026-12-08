@@ -42,7 +42,7 @@ async function processClaim(supabase, claim) {
   const { data: post, error: postError } = await supabase
     .from("scheduled_posts")
     .select(
-      "id,user_id,account_id,drive_file_id,video_name,caption,status,container_id,media_storage_path,instagram_accounts!inner(instagram_user_id)",
+      "id,user_id,account_id,drive_file_id,video_name,caption,status,container_id,media_storage_path,instagram_accounts!inner(instagram_user_id,default_caption),media_items:scheduled_post_media(id,drive_file_id,media_name,mime_type,position,storage_path,instagram_container_id)",
     )
     .eq("id", claim.post_id)
     .single();
@@ -52,6 +52,10 @@ async function processClaim(supabase, claim) {
 
   if (post.container_id) {
     return pollContainer(supabase, post, claim, accessToken);
+  }
+
+  if (post.media_items?.length) {
+    return processSelectedMediaPost(supabase, post, claim, accessToken);
   }
 
   const driveAccessToken = await getDriveAccessToken(post.user_id);
@@ -64,7 +68,9 @@ async function processClaim(supabase, claim) {
   );
 
   if (!videoResponse.ok) {
-    throw new Error(`Google Drive download failed (${videoResponse.status}).`);
+    throw new Error(
+      `The scheduled video "${post.video_name}" is missing from Google Drive or Algomedia no longer has access (HTTP ${videoResponse.status}). Reconnect Drive or replace the file.`,
+    );
   }
 
   const contentLength = Number(videoResponse.headers.get("content-length") || 0);
@@ -106,7 +112,7 @@ async function processClaim(supabase, claim) {
     {
       media_type: "REELS",
       video_url: videoUrl,
-      caption: post.caption || "",
+      caption: post.caption ?? post.instagram_accounts.default_caption ?? "",
       share_to_feed: "true",
     },
   );
@@ -128,6 +134,213 @@ async function processClaim(supabase, claim) {
   if (updateError) throw updateError;
 
   return { postId: post.id, status: "processing" };
+}
+
+async function processSelectedMediaPost(supabase, post, claim, accessToken) {
+  const media = [...post.media_items].sort((left, right) => left.position - right.position);
+  const driveAccessToken = await getDriveAccessToken(post.user_id);
+  let totalBytes = media.reduce(
+    (total, item) => total + (item.storage_path ? Number(item.size_bytes) || 0 : 0),
+    0,
+  );
+  if (totalBytes > MAX_VIDEO_BYTES) {
+    throw new Error("The selected media exceed the 500 MB total per-post limit.");
+  }
+
+  for (const item of media) {
+    if (item.storage_path) continue;
+
+    const storagePath = `${post.user_id}/${post.account_id}/${post.id}/media-${item.position}`;
+    const { data: savedItem, error: savePathError } = await supabase
+      .from("scheduled_post_media")
+      .update({ storage_path: storagePath })
+      .eq("id", item.id)
+      .eq("post_id", post.id)
+      .select("id")
+      .maybeSingle();
+    if (savePathError) throw savePathError;
+    if (!savedItem) throw new Error("Could not save the temporary media path.");
+
+    const response = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.drive_file_id)}?alt=media`,
+      {
+        headers: { Authorization: `Bearer ${driveAccessToken}` },
+        cache: "no-store",
+      },
+    );
+    if (!response.ok) {
+      throw new Error(
+        `The scheduled media "${item.media_name}" is missing from Google Drive or Algomedia no longer has access (HTTP ${response.status}). Reconnect Drive or replace the file.`,
+      );
+    }
+
+    const contentLength = Number(response.headers.get("content-length") || 0);
+    if (contentLength > MAX_VIDEO_BYTES) {
+      throw new Error(`"${item.media_name}" exceeds the 500 MB per-post limit.`);
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    totalBytes += bytes.length;
+    if (totalBytes > MAX_VIDEO_BYTES) {
+      throw new Error("The selected media exceed the 500 MB total per-post limit.");
+    }
+
+    const { data: sizedItem, error: sizeError } = await supabase
+      .from("scheduled_post_media")
+      .update({ size_bytes: bytes.length })
+      .eq("id", item.id)
+      .eq("post_id", post.id)
+      .select("id")
+      .maybeSingle();
+    if (sizeError) throw sizeError;
+    if (!sizedItem) throw new Error("Could not save the selected media size.");
+
+    const contentType = response.headers.get("content-type")?.split(";")[0] || "";
+    if (
+      (item.mime_type === "image/jpeg" && contentType !== "image/jpeg") ||
+      (item.mime_type.startsWith("video/") && !contentType.startsWith("video/"))
+    ) {
+      throw new Error(`"${item.media_name}" no longer has its selected media type.`);
+    }
+
+    const { error: uploadError } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(storagePath, bytes, {
+        contentType: item.mime_type,
+        upsert: true,
+      });
+    if (uploadError) throw uploadError;
+    item.storage_path = storagePath;
+    item.size_bytes = bytes.length;
+  }
+
+  const caption = post.caption ?? post.instagram_accounts.default_caption ?? "";
+  if (media.length === 1) {
+    const mediaUrl = await getStagedSignedUrl(supabase, media[0].storage_path);
+    const container = await createMediaContainer(
+      post,
+      accessToken,
+      media[0],
+      mediaUrl,
+      caption,
+      false,
+    );
+    await saveProcessingContainer(supabase, post, claim, container.id);
+    return { postId: post.id, status: "processing" };
+  }
+
+  for (const item of media) {
+    if (item.instagram_container_id) continue;
+    const mediaUrl = await getStagedSignedUrl(supabase, item.storage_path);
+    const childContainer = await createMediaContainer(
+      post,
+      accessToken,
+      item,
+      mediaUrl,
+      "",
+      true,
+    );
+    const { data: savedItem, error: saveContainerError } = await supabase
+      .from("scheduled_post_media")
+      .update({ instagram_container_id: childContainer.id })
+      .eq("id", item.id)
+      .eq("post_id", post.id)
+      .select("id")
+      .maybeSingle();
+    if (saveContainerError) throw saveContainerError;
+    if (!savedItem) throw new Error("Could not save the Instagram carousel item.");
+    item.instagram_container_id = childContainer.id;
+  }
+
+  for (const item of media) {
+    const container = await metaGet(`/${item.instagram_container_id}`, accessToken, {
+      fields: "status_code",
+    });
+    if (container.status_code === "IN_PROGRESS") {
+      await deferClaim(supabase, post, claim);
+      return { postId: post.id, status: "processing" };
+    }
+    if (container.status_code !== "FINISHED") {
+      throw new Error(
+        `Instagram could not process "${item.media_name}" for the carousel (${container.status_code || "unknown status"}).`,
+      );
+    }
+  }
+
+  const carousel = await metaPost(
+    `/${post.instagram_accounts.instagram_user_id}/media`,
+    accessToken,
+    {
+      media_type: "CAROUSEL",
+      children: media.map((item) => item.instagram_container_id).join(","),
+      caption,
+    },
+  );
+  await saveProcessingContainer(supabase, post, claim, carousel.id);
+  return { postId: post.id, status: "processing" };
+}
+
+async function createMediaContainer(post, accessToken, item, mediaUrl, caption, isCarouselItem) {
+  const params = {
+    ...(isCarouselItem ? { is_carousel_item: "true" } : { caption }),
+  };
+  if (item.mime_type === "image/jpeg") {
+    params.image_url = mediaUrl;
+  } else {
+    params.media_type = isCarouselItem ? "VIDEO" : "REELS";
+    params.video_url = mediaUrl;
+    if (!isCarouselItem) params.share_to_feed = "true";
+  }
+
+  return metaPost(
+    `/${post.instagram_accounts.instagram_user_id}/media`,
+    accessToken,
+    params,
+  );
+}
+
+async function getStagedSignedUrl(supabase, storagePath) {
+  const { data, error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUrl(storagePath, SIGNED_URL_SECONDS);
+  if (error) throw error;
+  return new URL(data.signedUrl, process.env.NEXT_PUBLIC_SUPABASE_URL).toString();
+}
+
+async function saveProcessingContainer(supabase, post, claim, containerId) {
+  const { data, error } = await supabase
+    .from("scheduled_posts")
+    .update({
+      status: "processing",
+      container_id: containerId,
+      retry_after: new Date(Date.now() + 60_000).toISOString(),
+      claim_token: null,
+      claimed_at: null,
+      error_message: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", post.id)
+    .eq("claim_token", claim.claim_id)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("Could not save the Instagram media container.");
+}
+
+async function deferClaim(supabase, post, claim) {
+  const { data, error } = await supabase
+    .from("scheduled_posts")
+    .update({
+      retry_after: new Date(Date.now() + 60_000).toISOString(),
+      claim_token: null,
+      claimed_at: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", post.id)
+    .eq("claim_token", claim.claim_id)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("Could not schedule the next Instagram processing check.");
 }
 
 async function pollContainer(supabase, post, claim, accessToken) {
@@ -176,30 +389,42 @@ async function pollContainer(supabase, post, claim, accessToken) {
     .eq("claim_token", claim.claim_id);
   if (updateError) throw updateError;
 
-  if (post.media_storage_path) {
-    const { error: removeError } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .remove([post.media_storage_path]);
-    if (removeError) {
-      console.error("Instagram post published, but temporary media cleanup failed.", removeError);
-      return {
-        postId: post.id,
-        status: "published",
-        cleanupWarning: true,
-      };
-    }
+  try {
+    await cleanupTemporaryMedia(supabase, post);
+  } catch (removeError) {
+    console.error("Instagram post published, but temporary media cleanup failed.", removeError);
+    return {
+      postId: post.id,
+      status: "published",
+      cleanupWarning: true,
+    };
   }
 
   return { postId: post.id, status: "published" };
 }
 
+async function cleanupTemporaryMedia(supabase, post) {
+  const paths = [
+    post.media_storage_path,
+    ...(post.media_items || []).map((item) => item.storage_path),
+  ].filter(Boolean);
+  const uniquePaths = [...new Set(paths)];
+  if (uniquePaths.length === 0) return;
+
+  const { error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .remove(uniquePaths);
+  if (error) throw error;
+}
+
 async function markFailed(supabase, claim, error) {
-  const { data: post } = await supabase
+  const { data: post, error: postError } = await supabase
     .from("scheduled_posts")
-    .select("media_storage_path")
+    .select("id,media_storage_path,media_items:scheduled_post_media(storage_path)")
     .eq("id", claim.post_id)
     .eq("claim_token", claim.claim_id)
     .maybeSingle();
+  if (postError) throw postError;
 
   const { error: updateError } = await supabase
     .from("scheduled_posts")
@@ -215,12 +440,7 @@ async function markFailed(supabase, claim, error) {
     .eq("claim_token", claim.claim_id);
   if (updateError) throw updateError;
 
-  if (post?.media_storage_path) {
-    const { error: removeError } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .remove([post.media_storage_path]);
-    if (removeError) throw removeError;
-  }
+  if (post) await cleanupTemporaryMedia(supabase, post);
 }
 
 function isValidSecret(expected, supplied) {
