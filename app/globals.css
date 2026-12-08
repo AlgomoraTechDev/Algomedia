@@ -1633,3 +1633,544 @@ footer {
     flex-direction: column;
   }
 }
+
+.dashboard-page {
+  --ink: #e8ecf7;
+  --muted: #9aa5bc;
+  --purple: #a48bff;
+  --purple-dark: #8668f5;
+  --line: #283149;
+  display: flex;
+  height: 100dvh;
+  min-height: 100dvh;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 14px 20px;
+  background:
+    radial-gradient(ellipse at 42% -20%, rgba(107, 81, 206, 0.2), transparent 50%),
+    #0b1020;
+  color: var(--ink);
+}
+
+.dashboard-page .dashboard-header,
+.dashboard-page .workspace-heading,
+.dashboard-page .dashboard-message,
+.dashboard-page .connection-status,
+.dashboard-page .account-workspace {
+  width: min(100%, 1680px);
+}
+
+.dashboard-page .dashboard-header {
+  flex: 0 0 auto;
+  margin-bottom: 14px;
+}
+
+.dashboard-page .dashboard-brand {
+  color: var(--ink);
+}
+
+.dashboard-page .account-email,
+.dashboard-page .text-button {
+  color: var(--muted);
+}
+
+.dashboard-page .text-button:hover {
+  color: var(--ink);
+}
+
+.dashboard-page .sign-out-button,
+.dashboard-page .secondary-button,
+.dashboard-page .calendar-nav-button {
+  border-color: var(--line);
+  background: #151c2d;
+  color: var(--ink);
+}
+
+.dashboard-page .sign-out-button:hover:not(:disabled),
+.dashboard-page .secondary-button:hover:not(:disabled),
+.dashboard-page .calendar-nav-button:hover {
+  border-color: #6754a8;
+  background: #1c2540;
+  color: #c4b5ff;
+}
+
+.dashboard-page .workspace-heading {
+  flex: 0 0 auto;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.dashboard-page .workspace-heading h1 {
+  font-size: clamp(23px, 2.5vw, 30px);
+}
+
+.dashboard-page .workspace-heading .intro {
+  margin-top: 5px;
+  font-size: 12px;
+}
+
+.dashboard-page .workspace-actions .secondary-button,
+.dashboard-page .workspace-actions .primary-button {
+  min-height: 38px;
+  font-size: 11px;
+}
+
+.dashboard-page .dashboard-message,
+.dashboard-page .connection-status {
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+}
+
+.dashboard-page .connection-status {
+  color: #78d6a1;
+  font-size: 11px;
+}
+
+.dashboard-page .error-message,
+.dashboard-page .post-error-detail {
+  border-color: #633742;
+  background: #291b29;
+  color: #ff9aab;
+}
+
+.dashboard-page .success-message {
+  border-color: #28523f;
+  background: #142a25;
+  color: #83d6a2;
+}
+
+.dashboard-page .account-workspace {
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: clamp(128px, 16vw, 220px) minmax(0, 1fr);
+  gap: 12px;
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.dashboard-page .account-list,
+.dashboard-page .account-detail,
+.dashboard-page .calendar-panel,
+.dashboard-page .settings-panel,
+.dashboard-page .day-post-card,
+.dashboard-page .post-composer {
+  border-color: var(--line);
+  background: #111827;
+  color: var(--ink);
+}
+
+.dashboard-page .account-list {
+  height: 100%;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+.dashboard-page .account-list-heading {
+  padding-bottom: 9px;
+}
+
+.dashboard-page .account-list-heading > span,
+.dashboard-page .calendar-day-count,
+.dashboard-page .calendar-status-dot.status-queued {
+  background: #27213f;
+  color: #c4b5ff;
+}
+
+.dashboard-page .account-list-item {
+  color: var(--ink);
+}
+
+.dashboard-page .account-list-item:hover,
+.dashboard-page .account-list-item.is-active {
+  background: #20233a;
+}
+
+.dashboard-page .account-detail {
+  min-width: 0;
+  padding: 13px;
+}
+
+.dashboard-page:not(.day-dashboard-page) .account-detail {
+  display: grid;
+  height: 100%;
+  grid-template-areas:
+    "heading heading"
+    "calendar settings";
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 24vw, 310px);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 11px;
+  overflow: hidden;
+}
+
+.dashboard-page:not(.day-dashboard-page) .account-detail-heading {
+  grid-area: heading;
+  align-items: center;
+  min-width: 0;
+}
+
+.dashboard-page:not(.day-dashboard-page) .account-detail-heading h2 {
+  overflow: hidden;
+  font-size: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-page:not(.day-dashboard-page) .account-detail-heading .muted-copy {
+  margin-top: 4px;
+  font-size: 10px;
+}
+
+.dashboard-page:not(.day-dashboard-page) .account-heading-actions {
+  gap: 9px;
+}
+
+.dashboard-page:not(.day-dashboard-page) .account-heading-actions .text-button {
+  font-size: 10px;
+}
+
+.dashboard-page:not(.day-dashboard-page) .account-settings-grid {
+  grid-area: settings;
+  display: grid;
+  min-height: 0;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  margin: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.dashboard-page .settings-panel {
+  padding: 11px;
+}
+
+.dashboard-page .settings-panel h3 {
+  font-size: 12px;
+}
+
+.dashboard-page .panel-description,
+.dashboard-page .setup-hint,
+.dashboard-page .empty-copy {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.dashboard-page .settings-panel .panel-description {
+  margin: 5px 0 9px;
+}
+
+.dashboard-page .folder-current strong {
+  color: var(--ink);
+}
+
+.dashboard-page .schedule-slot input,
+.dashboard-page .add-slot-row input,
+.dashboard-page .timezone-field input,
+.dashboard-page .default-caption-input,
+.dashboard-page .post-caption-editor textarea,
+.dashboard-page .composer-fields textarea,
+.dashboard-page .composer-fields select {
+  border-color: #313c55;
+  background: #0c1322;
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.dashboard-page .schedule-slot input,
+.dashboard-page .add-slot-row input,
+.dashboard-page .timezone-field input {
+  min-height: 31px;
+}
+
+.dashboard-page .add-slot-row {
+  margin-top: 7px;
+}
+
+.dashboard-page .timezone-field {
+  gap: 4px;
+  margin-top: 8px;
+  color: #c6cee0;
+}
+
+.dashboard-page .save-schedule {
+  min-height: 34px;
+  margin-top: 9px;
+  font-size: 10px;
+}
+
+.dashboard-page .default-caption-input {
+  min-height: 70px;
+  padding: 8px;
+  font-size: 10px;
+}
+
+.dashboard-page .calendar-panel {
+  grid-area: calendar;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 7px;
+  margin: 0;
+  padding: 11px;
+}
+
+.dashboard-page .calendar-heading {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+}
+
+.dashboard-page .calendar-heading .eyebrow {
+  margin: 0 0 4px;
+}
+
+.dashboard-page .calendar-heading h3 {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-page .calendar-heading .panel-description {
+  margin: 3px 0 0;
+  font-size: 9px;
+}
+
+.dashboard-page .calendar-controls {
+  width: 100%;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.dashboard-page .calendar-controls > strong {
+  min-width: 0;
+  font-size: 11px;
+}
+
+.dashboard-page .calendar-nav-button {
+  width: 29px;
+  height: 29px;
+}
+
+.dashboard-page .calendar-today {
+  padding: 5px;
+  font-size: 10px;
+}
+
+.dashboard-page .calendar-error-slot {
+  min-height: 0;
+}
+
+.dashboard-page .calendar-error-slot .error-message {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.dashboard-page .calendar-grid {
+  min-height: 0;
+  height: 100%;
+  gap: 4px;
+  grid-template-rows: 18px repeat(5, minmax(0, 1fr));
+}
+
+.dashboard-page .calendar-grid.week-count-4 {
+  grid-template-rows: 18px repeat(4, minmax(0, 1fr));
+}
+
+.dashboard-page .calendar-grid.week-count-6 {
+  grid-template-rows: 18px repeat(6, minmax(0, 1fr));
+}
+
+.dashboard-page .calendar-weekday {
+  padding: 2px;
+  font-size: 8px;
+}
+
+.dashboard-page .calendar-day,
+.dashboard-page .calendar-empty-cell {
+  min-height: 0;
+  border-color: #29344a;
+}
+
+.dashboard-page .calendar-day {
+  gap: 4px;
+  padding: 5px 4px;
+  background: #151e2f;
+  color: var(--ink);
+}
+
+.dashboard-page .calendar-day:hover {
+  border-color: #6d59b5;
+  background: #202742;
+}
+
+.dashboard-page .calendar-day.is-today {
+  border-color: var(--purple);
+  box-shadow: inset 0 0 0 1px var(--purple);
+}
+
+.dashboard-page .calendar-day-number {
+  font-size: 10px;
+}
+
+.dashboard-page .calendar-day-count {
+  overflow: hidden;
+  max-width: 100%;
+  padding: 2px 4px;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-page .calendar-day-empty {
+  color: #77839b;
+  font-size: 8px;
+}
+
+.dashboard-page .calendar-status-dot.status-processing {
+  background: #47391b;
+  color: #f5cd70;
+}
+
+.dashboard-page .calendar-status-dot.status-published {
+  background: #173a30;
+  color: #7ce0ae;
+}
+
+.dashboard-page .calendar-status-dot.status-failed {
+  background: #452733;
+  color: #ff9aab;
+}
+
+.dashboard-page .calendar-legend {
+  gap: 9px;
+  margin: 0;
+  font-size: 8px;
+}
+
+.dashboard-page .calendar-loading-copy {
+  font-size: 8px;
+}
+
+.dashboard-page .empty-workspace {
+  grid-column: 1 / -1;
+}
+
+.dashboard-page .empty-icon,
+.dashboard-page .day-post-media-icon,
+.dashboard-page .selected-media-position,
+.dashboard-page .queue-video-icon {
+  background: #27213f;
+  color: #c4b5ff;
+}
+
+.dashboard-page .day-post-card,
+.dashboard-page .post-composer,
+.dashboard-page .selected-media-list li {
+  background: #151e2f;
+}
+
+.dashboard-page .post-caption-editor,
+.dashboard-page .composer-fields label,
+.dashboard-page .timezone-field {
+  color: #c6cee0;
+}
+
+.dashboard-page .post-caption-editor textarea[readonly] {
+  background: #111827;
+  color: #aab4ca;
+}
+
+.dashboard-page .day-empty-state {
+  border-color: #35415a;
+  background: #111827;
+}
+
+.dashboard-page .day-post-media-names {
+  color: #c4cce0;
+}
+
+.dashboard-page .day-post-media-names a {
+  color: #c4b5ff;
+}
+
+.day-dashboard-page {
+  height: auto;
+  min-height: 100dvh;
+  overflow-y: auto;
+}
+
+@media (max-width: 740px) {
+  .dashboard-page {
+    height: auto;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 12px;
+  }
+
+  .dashboard-page .dashboard-header {
+    margin-bottom: 14px;
+  }
+
+  .dashboard-page .workspace-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .dashboard-page .workspace-actions {
+    width: 100%;
+  }
+
+  .dashboard-page .account-workspace {
+    min-height: 0;
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+
+  .dashboard-page .account-list {
+    height: auto;
+    max-height: 130px;
+  }
+
+  .dashboard-page:not(.day-dashboard-page) .account-detail {
+    display: flex;
+    height: auto;
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .dashboard-page:not(.day-dashboard-page) .account-settings-grid {
+    display: grid;
+    order: 2;
+    overflow: visible;
+  }
+
+  .dashboard-page:not(.day-dashboard-page) .calendar-panel {
+    order: 3;
+    height: auto;
+    min-height: 510px;
+  }
+
+  .dashboard-page .calendar-grid {
+    height: auto;
+    grid-template-rows: 18px repeat(5, minmax(58px, 1fr));
+  }
+
+  .dashboard-page .calendar-grid.week-count-4 {
+    grid-template-rows: 18px repeat(4, minmax(58px, 1fr));
+  }
+
+  .dashboard-page .calendar-grid.week-count-6 {
+    grid-template-rows: 18px repeat(6, minmax(58px, 1fr));
+  }
+}

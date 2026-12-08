@@ -64,8 +64,27 @@ export default function Calendar({ account, refreshKey }) {
           `/api/instagram/accounts/${encodeURIComponent(account.id)}/calendar?month=${month}`,
           { cache: "no-store", signal: controller.signal },
         );
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Could not load this month.");
+        const responseText = await response.text();
+        let result = {};
+        if (responseText) {
+          try {
+            result = JSON.parse(responseText);
+          } catch {
+            if (response.ok) {
+              throw new Error("The calendar endpoint returned an invalid response.");
+            }
+          }
+        }
+        if (!response.ok) {
+          throw new Error(
+            result.error || `Could not load this month (HTTP ${response.status}).`,
+          );
+        }
+        if (!responseText) {
+          throw new Error(
+            `The calendar endpoint returned an empty response (HTTP ${response.status}). Check the deployment logs and apply the required Supabase migration.`,
+          );
+        }
         setPosts(result.posts || []);
       } catch (loadError) {
         if (!controller.signal.aborted) setError(loadError.message);
@@ -138,9 +157,15 @@ export default function Calendar({ account, refreshKey }) {
         </div>
       </div>
 
-      {error && <p className="error-message" role="alert">{error}</p>}
+      <div className="calendar-error-slot">
+        {error && <p className="error-message" role="alert">{error}</p>}
+      </div>
 
-      <div className={`calendar-grid${loading ? " is-loading" : ""}`} role="grid" aria-label={monthLabel(month)}>
+      <div
+        className={`calendar-grid week-count-${cells.length / 7}${loading ? " is-loading" : ""}`}
+        role="grid"
+        aria-label={monthLabel(month)}
+      >
         {WEEKDAYS.map((day) => (
           <div className="calendar-weekday" role="columnheader" key={day}>{day}</div>
         ))}

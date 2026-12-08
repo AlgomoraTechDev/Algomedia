@@ -229,7 +229,7 @@ export default function DayDetail({ email, accountId, date }) {
   }
 
   return (
-    <main className="dashboard-page">
+    <main className="dashboard-page day-dashboard-page">
       <DashboardHeader email={email} onError={setError} />
       {error && <p className="error-message dashboard-message" role="alert">{error}</p>}
       {notice && <p className="success-message dashboard-message" role="status">{notice}</p>}
