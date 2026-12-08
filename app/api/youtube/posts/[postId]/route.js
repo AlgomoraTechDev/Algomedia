@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../../lib/auth/server";
+import { getYouTubeAccessToken } from "../../../../../lib/google/youtube";
+import { getYouTubePlaylist } from "../../../../../lib/google/youtube-playlists";
 
 export async function PATCH(request, context) {
   const { user, supabase } = await getCurrentUser();
@@ -16,7 +18,7 @@ export async function PATCH(request, context) {
   }
   const { data: post, error: lookupError } = await supabase
     .from("scheduled_youtube_posts")
-    .select("id,status")
+    .select("id,status,account_id,manually_scheduled,made_for_kids,playlist_id,playlist_title,upload_session_uri_encrypted,youtube_video_id")
     .eq("id", postId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -39,7 +41,69 @@ export async function PATCH(request, context) {
     }
     changes.description = body.description;
   }
+  if (
+    post.youtube_video_id &&
+    (Object.hasOwn(body, "title") || Object.hasOwn(body, "description"))
+  ) {
+    return NextResponse.json(
+      { error: "YouTube has already received this video. Edit its metadata in YouTube Studio." },
+      { status: 409 },
+    );
+  }
+  if (Object.hasOwn(body, "madeForKids")) {
+    if (typeof body.madeForKids !== "boolean") {
+      return NextResponse.json({ error: "Choose whether this video is made for kids." }, { status: 400 });
+    }
+    if (!post.manually_scheduled) {
+      return NextResponse.json({ error: "Audience declarations can only be edited for manually scheduled videos." }, { status: 400 });
+    }
+    if (post.youtube_video_id && body.madeForKids !== post.made_for_kids) {
+      return NextResponse.json({ error: "YouTube has already received this video. Edit its audience declaration in YouTube Studio." }, { status: 409 });
+    }
+    if (post.upload_session_uri_encrypted && body.madeForKids !== post.made_for_kids) {
+      return NextResponse.json({ error: "This video already has an active upload. Retry it before changing its audience declaration." }, { status: 409 });
+    }
+    changes.made_for_kids = body.madeForKids;
+  }
+  if (Object.hasOwn(body, "playlistId")) {
+    if (body.playlistId !== null && typeof body.playlistId !== "string") {
+      return NextResponse.json({ error: "Choose a valid playlist or select no playlist." }, { status: 400 });
+    }
+    const playlistId = typeof body.playlistId === "string" ? body.playlistId.trim() : "";
+    if (playlistId.length > 128) {
+      return NextResponse.json({ error: "Choose a valid playlist." }, { status: 400 });
+    }
+    if (post.youtube_video_id && playlistId !== (post.playlist_id || "")) {
+      return NextResponse.json({ error: "A playlist cannot be changed after YouTube has received the video. Manage it in YouTube Studio." }, { status: 409 });
+    }
+    if (playlistId && playlistId !== post.playlist_id) {
+      try {
+        const accessToken = await getYouTubeAccessToken(post.account_id);
+        const playlist = await getYouTubePlaylist(accessToken, playlistId);
+        if (!playlist) {
+          return NextResponse.json({ error: "Choose a playlist that belongs to this YouTube channel." }, { status: 400 });
+        }
+        changes.playlist_id = playlist.id;
+        changes.playlist_title = playlist.snippet?.title || "Untitled playlist";
+      } catch (error) {
+        console.error("Could not verify the selected YouTube playlist.", error);
+        return NextResponse.json(
+          { error: error.status === 403 ? "Reconnect this YouTube channel to authorize playlist access." : "Could not verify the selected YouTube playlist." },
+          { status: error.status === 403 ? 403 : 502 },
+        );
+      }
+    } else if (!playlistId && post.playlist_id) {
+      changes.playlist_id = null;
+      changes.playlist_title = null;
+    }
+  }
   if (body.status === "queued" && post.status === "failed") {
+    const madeForKids = Object.hasOwn(changes, "made_for_kids")
+      ? changes.made_for_kids
+      : post.made_for_kids;
+    if (post.manually_scheduled && typeof madeForKids !== "boolean") {
+      return NextResponse.json({ error: "Choose the audience declaration before retrying this video." }, { status: 400 });
+    }
     changes.status = "queued";
     changes.error_message = null;
     changes.attempts = 0;
@@ -62,7 +126,7 @@ export async function DELETE(_request, context) {
   const { postId } = await context.params;
   const { data: post, error: lookupError } = await supabase
     .from("scheduled_youtube_posts")
-    .select("id,status,upload_session_uri_encrypted")
+    .select("id,status,upload_session_uri_encrypted,youtube_video_id,playlist_item_id")
     .eq("id", postId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -70,6 +134,9 @@ export async function DELETE(_request, context) {
   if (!post) return NextResponse.json({ error: "Scheduled video not found." }, { status: 404 });
   if (post.upload_session_uri_encrypted) {
     return NextResponse.json({ error: "This video has an upload session that needs recovery. Retry it before removing it." }, { status: 409 });
+  }
+  if (post.youtube_video_id || post.playlist_item_id) {
+    return NextResponse.json({ error: "YouTube has already received this video. Remove or manage it in YouTube Studio instead." }, { status: 409 });
   }
   if (!["queued", "failed"].includes(post.status)) {
     return NextResponse.json({ error: "Only queued or failed videos can be removed." }, { status: 409 });

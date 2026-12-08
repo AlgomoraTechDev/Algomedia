@@ -2411,7 +2411,8 @@ footer {
 
 .youtube-selected-video input,
 .youtube-post-field input,
-.youtube-post-field textarea {
+.youtube-post-field textarea,
+.youtube-post-field select {
   width: 100%;
   min-height: 42px;
   padding: 10px;
@@ -2421,6 +2422,7 @@ footer {
   color: #202521;
   font: inherit;
   font-size: 13px;
+  color-scheme: light;
 }
 
 .youtube-post-field textarea {

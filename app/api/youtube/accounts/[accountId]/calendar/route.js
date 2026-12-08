@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../../../lib/auth/server";
 import { getDriveAccessToken, getDriveFileMetadata } from "../../../../../../lib/google/drive";
+import { getYouTubeAccessToken } from "../../../../../../lib/google/youtube";
+import { getYouTubePlaylist } from "../../../../../../lib/google/youtube-playlists";
 import { localDateTimeToDate } from "../../../../../../lib/scheduling/daily-slots";
 
 const MAX_VIDEO_BYTES = 524288000;
@@ -42,7 +44,7 @@ export async function GET(request, context) {
 
   const { data: posts, error: postsError } = await supabase
     .from("scheduled_youtube_posts")
-    .select("id,account_id,drive_file_id,video_name,title,description,scheduled_at,status,youtube_video_id,error_message,published_at,created_at,manually_scheduled")
+    .select("id,account_id,drive_file_id,video_name,title,description,scheduled_at,status,youtube_video_id,error_message,published_at,created_at,manually_scheduled,made_for_kids,playlist_id,playlist_title,playlist_item_id")
     .eq("account_id", account.id)
     .gte("scheduled_at", start.toISOString())
     .lt("scheduled_at", end.toISOString())
@@ -70,10 +72,19 @@ export async function POST(request, context) {
     !body.title.trim() ||
     body.title.trim().length > MAX_TITLE_LENGTH ||
     /[<>]/.test(body.title) ||
+    typeof body.madeForKids !== "boolean" ||
+    (body.playlistId !== undefined &&
+      body.playlistId !== null &&
+      (typeof body.playlistId !== "string" ||
+        !body.playlistId.trim() ||
+        body.playlistId.trim().length > 128)) ||
     (body.descriptionOverride !== undefined && body.descriptionOverride !== null &&
       (typeof body.descriptionOverride !== "string" || body.descriptionOverride.length > MAX_DESCRIPTION_LENGTH))
   ) {
-    return NextResponse.json({ error: "Choose one video and provide a title up to 100 characters and description up to 5,000 characters." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Choose a video, title (up to 100 characters), audience, and valid description (up to 5,000 characters)." },
+      { status: 400 },
+    );
   }
 
   const { data: account, error: accountError } = await supabase
@@ -84,6 +95,30 @@ export async function POST(request, context) {
     .maybeSingle();
   if (accountError) throw accountError;
   if (!account) return NextResponse.json({ error: "Channel not found." }, { status: 404 });
+  let playlist = null;
+  if (body.playlistId) {
+    try {
+      const youtubeToken = await getYouTubeAccessToken(account.id);
+      playlist = await getYouTubePlaylist(youtubeToken, body.playlistId.trim());
+    } catch (error) {
+      console.error("Could not verify the selected YouTube playlist.", error);
+      return NextResponse.json(
+        {
+          error:
+            error.status === 403
+              ? "Reconnect this YouTube channel to authorize playlist access."
+              : "Could not verify the selected YouTube playlist.",
+        },
+        { status: error.status === 403 ? 403 : 502 },
+      );
+    }
+    if (!playlist) {
+      return NextResponse.json(
+        { error: "Choose a playlist that belongs to this YouTube channel." },
+        { status: 400 },
+      );
+    }
+  }
   if (!(account.schedule_times || []).some((time) => time.slice(0, 5) === body.time)) {
     return NextResponse.json({ error: "Choose one of this channel’s configured posting times." }, { status: 400 });
   }
@@ -141,6 +176,9 @@ export async function POST(request, context) {
       video_name: metadata.name,
       title: body.title.trim(),
       description: body.descriptionOverride ?? null,
+      playlist_id: playlist?.id || null,
+      playlist_title: playlist?.snippet?.title || null,
+      made_for_kids: body.madeForKids,
       scheduled_at: scheduledAt.toISOString(),
       manually_scheduled: true,
     })

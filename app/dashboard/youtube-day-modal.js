@@ -36,6 +36,11 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
   const [video, setVideo] = useState(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState(account.default_description || "");
+  const [madeForKids, setMadeForKids] = useState("");
+  const [playlistId, setPlaylistId] = useState("");
+  const [playlists, setPlaylists] = useState([]);
+  const [playlistError, setPlaylistError] = useState("");
+  const [playlistsLoading, setPlaylistsLoading] = useState(true);
   const [selectedTime, setSelectedTime] = useState("");
   const [showComposer, setShowComposer] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -59,6 +64,26 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
     });
     return () => { active = false; };
   }, [loadCalendar]);
+
+  useEffect(() => {
+    let active = true;
+    setPlaylists([]);
+    setPlaylistsLoading(true);
+    setPlaylistError("");
+    fetch(`/api/youtube/accounts/${encodeURIComponent(account.id)}/playlists`)
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load playlists.");
+        if (active) setPlaylists(result.playlists || []);
+      })
+      .catch((loadError) => {
+        if (active) setPlaylistError(loadError.message);
+      })
+      .finally(() => {
+        if (active) setPlaylistsLoading(false);
+      });
+    return () => { active = false; };
+  }, [account.id]);
 
   useEffect(() => {
     const oldOverflow = document.body.style.overflow;
@@ -110,6 +135,8 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
     if (selected) {
       setTitle(titleFromFileName(selected.name));
       setDescription(account.default_description || "");
+      setMadeForKids("");
+      setPlaylistId("");
     }
   }
 
@@ -135,11 +162,15 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
           driveFileId: video.driveFileId,
           title,
           descriptionOverride: description === (account.default_description || "") ? null : description,
+          madeForKids: madeForKids === "true",
+          playlistId: playlistId || null,
         }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not schedule this YouTube video.");
       setVideo(null);
+      setMadeForKids("");
+      setPlaylistId("");
       setShowComposer(false);
       await refreshAfterChange("Video added to the YouTube schedule.");
     } catch (saveError) {
@@ -179,6 +210,8 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
                 setVideo(null);
                 setTitle("");
                 setDescription(account.default_description || "");
+                setMadeForKids("");
+                setPlaylistId("");
                 setShowComposer((current) => !current);
               }}
               disabled={!driveConnected}
@@ -215,11 +248,28 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
                   Description
                   <textarea value={description} maxLength={5000} onChange={(event) => setDescription(event.target.value)} rows={4} placeholder="Uses the channel default description unless edited" />
                 </label>
+                <label>
+                  Audience declaration
+                  <select value={madeForKids} onChange={(event) => setMadeForKids(event.target.value)} required>
+                    <option value="">Choose audience…</option>
+                    <option value="true">Made for kids</option>
+                    <option value="false">Not made for kids</option>
+                  </select>
+                </label>
+                <label>
+                  Add to playlist (optional)
+                  <select value={playlistId} onChange={(event) => setPlaylistId(event.target.value)} disabled={playlistsLoading}>
+                    <option value="">{playlistsLoading ? "Loading playlists…" : "No playlist"}</option>
+                    {playlists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title}</option>)}
+                  </select>
+                </label>
               </div>
+              <p className="muted-copy">Choose the audience accurately. Playlists are optional; videos are uploaded privately and added to the selected playlist before their scheduled release.</p>
+              {playlistError && <p className="setup-hint" role="status">{playlistError} <a href="/api/youtube/connect">Reconnect YouTube</a></p>}
               {!availableSlots.length && <p className="setup-hint">All configured posting times are taken for this date. Add another time in channel settings.</p>}
               <div className="composer-footer">
                 <span className="muted-copy">{video?.name || "Select a video to continue"}</span>
-                <button className="primary-button composer-submit" type="submit" disabled={saving || !video || !title.trim() || !selectedTime}>
+                <button className="primary-button composer-submit" type="submit" disabled={saving || !video || !title.trim() || !selectedTime || madeForKids === ""}>
                   {saving ? "Scheduling…" : "Schedule video"}
                 </button>
               </div>
@@ -235,7 +285,7 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
               <div className="day-empty-state"><div className="empty-icon" aria-hidden="true">▶</div><h2>No videos scheduled</h2><p>Add a Drive video for this date. Published history appears here.</p></div>
             ) : (
               <div className="day-post-list-items">
-                {posts.map((post) => <YouTubePostCard key={post.id} post={post} account={account} onError={setError} onChanged={refreshAfterChange} />)}
+                {posts.map((post) => <YouTubePostCard key={post.id} post={post} account={account} playlists={playlists} playlistError={playlistError} onError={setError} onChanged={refreshAfterChange} />)}
               </div>
             )}
           </section>
@@ -245,9 +295,13 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
   );
 }
 
-function YouTubePostCard({ post, account, onError, onChanged }) {
+function YouTubePostCard({ post, account, playlists, playlistError, onError, onChanged }) {
   const [title, setTitle] = useState(post.title);
   const [description, setDescription] = useState(post.description ?? account.default_description ?? "");
+  const [madeForKids, setMadeForKids] = useState(
+    typeof post.made_for_kids === "boolean" ? String(post.made_for_kids) : "",
+  );
+  const [playlistId, setPlaylistId] = useState(post.playlist_id || "");
   const [saving, setSaving] = useState(false);
   const scheduledAt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: account.timezone }).format(new Date(post.scheduled_at));
   const editable = post.status === "queued" || post.status === "failed";
@@ -256,7 +310,9 @@ function YouTubePostCard({ post, account, onError, onChanged }) {
   useEffect(() => {
     setTitle(post.title);
     setDescription(post.description ?? account.default_description ?? "");
-  }, [account.default_description, post.description, post.title]);
+    setMadeForKids(typeof post.made_for_kids === "boolean" ? String(post.made_for_kids) : "");
+    setPlaylistId(post.playlist_id || "");
+  }, [account.default_description, post.description, post.title, post.made_for_kids, post.playlist_id]);
 
   async function update(changes, message) {
     setSaving(true);
@@ -299,13 +355,61 @@ function YouTubePostCard({ post, account, onError, onChanged }) {
       </div>
       {editable ? (
         <>
-          <label className="youtube-post-field">Title<input value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} /></label>
-          <label className="youtube-post-field">Description<textarea value={description} maxLength={5000} rows={3} onChange={(event) => setDescription(event.target.value)} /></label>
+          {!post.youtube_video_id && (
+            <>
+              <label className="youtube-post-field">Title<input value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} /></label>
+              <label className="youtube-post-field">Description<textarea value={description} maxLength={5000} rows={3} onChange={(event) => setDescription(event.target.value)} /></label>
+              {post.manually_scheduled && (
+                <label className="youtube-post-field">
+                  Audience declaration
+                  <select value={madeForKids} onChange={(event) => setMadeForKids(event.target.value)}>
+                    <option value="">Choose audience before upload…</option>
+                    <option value="true">Made for kids</option>
+                    <option value="false">Not made for kids</option>
+                  </select>
+                </label>
+              )}
+            </>
+          )}
+          {!post.youtube_video_id && (
+            <label className="youtube-post-field">
+              Add to playlist (optional)
+              <select value={playlistId} onChange={(event) => setPlaylistId(event.target.value)}>
+                <option value="">No playlist</option>
+                {post.playlist_id && !playlists.some((playlist) => playlist.id === post.playlist_id) && (
+                  <option value={post.playlist_id}>{post.playlist_title || "Current playlist"}</option>
+                )}
+                {playlists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title}</option>)}
+              </select>
+            </label>
+          )}
+          {playlistError && <p className="setup-hint" role="status">{playlistError} <a href="/api/youtube/connect">Reconnect YouTube</a></p>}
           {post.error_message && <p className="post-error-detail" role="alert">{post.error_message}</p>}
+          {post.youtube_video_id && <p className="post-error-detail">YouTube has received this video. Manage or cancel its scheduled release in YouTube Studio; removing it here cannot stop publication.</p>}
           <div className="day-post-actions">
-            {(title !== post.title || description !== currentDescription) && <button className="secondary-button" type="button" onClick={() => update({ title, description: description === (account.default_description || "") ? null : description }, "Video details saved.")} disabled={saving}>Save details</button>}
+            {!post.youtube_video_id && (title !== post.title ||
+              description !== currentDescription ||
+              (post.manually_scheduled && madeForKids !== (typeof post.made_for_kids === "boolean" ? String(post.made_for_kids) : "")) ||
+              playlistId !== (post.playlist_id || "")) && (
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => {
+                  const changes = {
+                    title,
+                    description: description === (account.default_description || "") ? null : description,
+                    playlistId: playlistId || null,
+                  };
+                  if (post.manually_scheduled && madeForKids !== "") changes.madeForKids = madeForKids === "true";
+                  update(changes, "Video details saved.");
+                }}
+                disabled={saving}
+              >
+                Save details
+              </button>
+            )}
             {post.status === "failed" && <button className="text-button" type="button" onClick={() => update({ status: "queued" }, "Video queued for publishing.")} disabled={saving}>Retry</button>}
-            <button className="text-button remove-post-button" type="button" onClick={remove} disabled={saving}>Remove from schedule</button>
+            {!post.youtube_video_id && <button className="text-button remove-post-button" type="button" onClick={remove} disabled={saving}>Remove from schedule</button>}
           </div>
         </>
       ) : (
