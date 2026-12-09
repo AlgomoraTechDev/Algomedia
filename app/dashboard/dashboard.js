@@ -190,6 +190,9 @@ export default function Dashboard({ email, initialAccountId = "" }) {
           </p>
         </div>
         <div className="workspace-actions">
+          <a className="secondary-button content-dashboard-button" href="/dashboard/content">
+            Content studio
+          </a>
           <a className="secondary-button" href="/api/drive/connect">
             {driveStatus.connected ? "Reconnect Google Drive" : "Connect Google Drive"}
           </a>

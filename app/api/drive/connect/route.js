@@ -25,7 +25,7 @@ export async function GET(request) {
     redirect_uri: redirectUri,
     response_type: "code",
     scope:
-      "openid email profile https://www.googleapis.com/auth/drive.readonly",
+      "openid email profile https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
