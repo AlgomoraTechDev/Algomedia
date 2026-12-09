@@ -4,6 +4,12 @@ import { getDriveAccessToken, getDriveFileMetadata } from "../../../../../../lib
 import { getYouTubeAccessToken } from "../../../../../../lib/google/youtube";
 import { getYouTubePlaylist } from "../../../../../../lib/google/youtube-playlists";
 import { localDateTimeToDate } from "../../../../../../lib/scheduling/daily-slots";
+import {
+  DEFAULT_YOUTUBE_CATEGORY_ID,
+  isValidYouTubeCategoryId,
+  isValidYouTubeTags,
+  titleFromDriveFileName,
+} from "../../../../../../lib/youtube-metadata";
 
 const MAX_VIDEO_BYTES = 524288000;
 const MAX_TITLE_LENGTH = 100;
@@ -21,7 +27,7 @@ export async function GET(request, context) {
 
   const { data: account, error: accountError } = await supabase
     .from("youtube_accounts")
-    .select("id,title,handle,timezone,schedule_times,drive_folder_name,default_description")
+    .select("id,title,handle,timezone,schedule_times,drive_folder_name,default_description,default_made_for_kids,default_tags,default_category_id")
     .eq("id", accountId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -44,7 +50,7 @@ export async function GET(request, context) {
 
   const { data: posts, error: postsError } = await supabase
     .from("scheduled_youtube_posts")
-    .select("id,account_id,drive_file_id,video_name,title,description,scheduled_at,status,youtube_video_id,error_message,published_at,created_at,manually_scheduled,made_for_kids,playlist_id,playlist_title,playlist_item_id")
+    .select("id,account_id,drive_file_id,video_name,title,description,tags,category_id,scheduled_at,status,youtube_video_id,error_message,published_at,created_at,manually_scheduled,made_for_kids,playlist_id,playlist_title,playlist_item_id")
     .eq("account_id", account.id)
     .gte("scheduled_at", start.toISOString())
     .lt("scheduled_at", end.toISOString())
@@ -64,25 +70,33 @@ export async function POST(request, context) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
   if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
     typeof body?.date !== "string" ||
     typeof body?.time !== "string" ||
     typeof body?.driveFileId !== "string" ||
     !body.driveFileId.trim() ||
-    typeof body?.title !== "string" ||
-    !body.title.trim() ||
-    body.title.trim().length > MAX_TITLE_LENGTH ||
-    /[<>]/.test(body.title) ||
-    typeof body.madeForKids !== "boolean" ||
+    (body.title !== undefined &&
+      body.title !== null &&
+      (typeof body.title !== "string" ||
+        body.title.trim().length > MAX_TITLE_LENGTH ||
+        /[<>]/.test(body.title))) ||
+    (body.madeForKids !== undefined &&
+      body.madeForKids !== null &&
+      typeof body.madeForKids !== "boolean") ||
     (body.playlistId !== undefined &&
       body.playlistId !== null &&
       (typeof body.playlistId !== "string" ||
         !body.playlistId.trim() ||
         body.playlistId.trim().length > 128)) ||
+    (body.tags !== undefined && !isValidYouTubeTags(body.tags)) ||
+    (body.categoryId !== undefined && !isValidYouTubeCategoryId(body.categoryId)) ||
     (body.descriptionOverride !== undefined && body.descriptionOverride !== null &&
       (typeof body.descriptionOverride !== "string" || body.descriptionOverride.length > MAX_DESCRIPTION_LENGTH))
   ) {
     return NextResponse.json(
-      { error: "Choose a video, title (up to 100 characters), audience, and valid description (up to 5,000 characters)." },
+      { error: "Choose a video and valid upload details. Titles are optional (up to 100 characters); descriptions are limited to 5,000 characters and tags to 500 characters." },
       { status: 400 },
     );
   }
@@ -95,6 +109,20 @@ export async function POST(request, context) {
     .maybeSingle();
   if (accountError) throw accountError;
   if (!account) return NextResponse.json({ error: "Channel not found." }, { status: 404 });
+  const madeForKids = typeof body.madeForKids === "boolean"
+    ? body.madeForKids
+    : account.default_made_for_kids;
+  if (typeof madeForKids !== "boolean") {
+    return NextResponse.json(
+      { error: "Choose an audience declaration for this video or set a channel default in YouTube upload settings." },
+      { status: 400 },
+    );
+  }
+  const tags = body.tags ?? account.default_tags ?? [];
+  const categoryId = body.categoryId ?? account.default_category_id ?? DEFAULT_YOUTUBE_CATEGORY_ID;
+  if (!isValidYouTubeTags(tags) || !isValidYouTubeCategoryId(categoryId)) {
+    return NextResponse.json({ error: "The channel has invalid upload defaults. Update its YouTube upload settings." }, { status: 409 });
+  }
   let playlist = null;
   if (body.playlistId) {
     try {
@@ -174,11 +202,13 @@ export async function POST(request, context) {
       user_id: user.id,
       drive_file_id: metadata.id,
       video_name: metadata.name,
-      title: body.title.trim(),
+      title: body.title?.trim() || titleFromDriveFileName(metadata.name),
       description: body.descriptionOverride ?? null,
+      tags,
+      category_id: categoryId,
       playlist_id: playlist?.id || null,
       playlist_title: playlist?.snippet?.title || null,
-      made_for_kids: body.madeForKids,
+      made_for_kids: madeForKids,
       scheduled_at: scheduledAt.toISOString(),
       manually_scheduled: true,
     })

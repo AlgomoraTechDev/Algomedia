@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../../lib/auth/server";
+import {
+  DEFAULT_YOUTUBE_CATEGORY_ID,
+  isValidYouTubeCategoryId,
+  isValidYouTubeTags,
+} from "../../../../../lib/youtube-metadata";
 
 export async function PATCH(request, context) {
   const { user, supabase } = await getCurrentUser();
@@ -11,19 +16,54 @@ export async function PATCH(request, context) {
   } catch {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
-  if (typeof body?.defaultDescription !== "string" || body.defaultDescription.length > 5000) {
-    return NextResponse.json({ error: "The default description must be 5,000 characters or fewer." }, { status: 400 });
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
+  const changes = {};
+  if (Object.hasOwn(body, "defaultDescription")) {
+    if (typeof body.defaultDescription !== "string" || body.defaultDescription.length > 5000) {
+      return NextResponse.json({ error: "The default description must be 5,000 characters or fewer." }, { status: 400 });
+    }
+    changes.default_description = body.defaultDescription;
+  }
+  if (Object.hasOwn(body, "defaultMadeForKids")) {
+    if (body.defaultMadeForKids !== null && typeof body.defaultMadeForKids !== "boolean") {
+      return NextResponse.json({ error: "Choose a valid default audience declaration." }, { status: 400 });
+    }
+    changes.default_made_for_kids = body.defaultMadeForKids;
+  }
+  if (Object.hasOwn(body, "defaultTags")) {
+    if (!isValidYouTubeTags(body.defaultTags)) {
+      return NextResponse.json({ error: "Default tags must be comma-separated entries totaling no more than 500 characters." }, { status: 400 });
+    }
+    changes.default_tags = body.defaultTags;
+  }
+  if (Object.hasOwn(body, "defaultCategoryId")) {
+    if (!isValidYouTubeCategoryId(body.defaultCategoryId)) {
+      return NextResponse.json({ error: "Choose a valid YouTube video category." }, { status: 400 });
+    }
+    changes.default_category_id = body.defaultCategoryId;
+  }
+  if (!Object.keys(changes).length) {
+    return NextResponse.json({ error: "Provide at least one upload default to save." }, { status: 400 });
+  }
+  changes.updated_at = new Date().toISOString();
+
   const { data, error } = await supabase
     .from("youtube_accounts")
-    .update({ default_description: body.defaultDescription, updated_at: new Date().toISOString() })
+    .update(changes)
     .eq("id", accountId)
     .eq("user_id", user.id)
-    .select("id,default_description")
+    .select("id,default_description,default_made_for_kids,default_tags,default_category_id")
     .maybeSingle();
   if (error) throw error;
   if (!data) return NextResponse.json({ error: "Channel not found." }, { status: 404 });
-  return NextResponse.json({ defaultDescription: data.default_description });
+  return NextResponse.json({
+    defaultDescription: data.default_description,
+    defaultMadeForKids: data.default_made_for_kids,
+    defaultTags: data.default_tags,
+    defaultCategoryId: data.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID,
+  });
 }
 
 export async function DELETE(_request, context) {

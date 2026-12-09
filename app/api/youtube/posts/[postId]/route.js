@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../../lib/auth/server";
 import { getYouTubeAccessToken } from "../../../../../lib/google/youtube";
 import { getYouTubePlaylist } from "../../../../../lib/google/youtube-playlists";
+import {
+  isValidYouTubeCategoryId,
+  isValidYouTubeTags,
+} from "../../../../../lib/youtube-metadata";
 
 export async function PATCH(request, context) {
   const { user, supabase } = await getCurrentUser();
@@ -18,7 +22,7 @@ export async function PATCH(request, context) {
   }
   const { data: post, error: lookupError } = await supabase
     .from("scheduled_youtube_posts")
-    .select("id,status,account_id,manually_scheduled,made_for_kids,playlist_id,playlist_title,upload_session_uri_encrypted,youtube_video_id")
+    .select("id,status,account_id,made_for_kids,playlist_id,playlist_title,upload_session_uri_encrypted,youtube_video_id")
     .eq("id", postId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -26,6 +30,14 @@ export async function PATCH(request, context) {
   if (!post) return NextResponse.json({ error: "Scheduled video not found." }, { status: 404 });
   if (!(["queued", "failed"].includes(post.status))) {
     return NextResponse.json({ error: "Only queued or failed videos can be edited." }, { status: 409 });
+  }
+
+  const metadataFields = ["title", "description", "madeForKids", "tags", "categoryId"];
+  if (post.youtube_video_id && metadataFields.some((field) => Object.hasOwn(body, field))) {
+    return NextResponse.json(
+      { error: "YouTube has already received this video. Edit its metadata in YouTube Studio." },
+      { status: 409 },
+    );
   }
 
   const changes = {};
@@ -41,29 +53,26 @@ export async function PATCH(request, context) {
     }
     changes.description = body.description;
   }
-  if (
-    post.youtube_video_id &&
-    (Object.hasOwn(body, "title") || Object.hasOwn(body, "description"))
-  ) {
-    return NextResponse.json(
-      { error: "YouTube has already received this video. Edit its metadata in YouTube Studio." },
-      { status: 409 },
-    );
-  }
   if (Object.hasOwn(body, "madeForKids")) {
     if (typeof body.madeForKids !== "boolean") {
       return NextResponse.json({ error: "Choose whether this video is made for kids." }, { status: 400 });
     }
-    if (!post.manually_scheduled) {
-      return NextResponse.json({ error: "Audience declarations can only be edited for manually scheduled videos." }, { status: 400 });
-    }
-    if (post.youtube_video_id && body.madeForKids !== post.made_for_kids) {
-      return NextResponse.json({ error: "YouTube has already received this video. Edit its audience declaration in YouTube Studio." }, { status: 409 });
-    }
     if (post.upload_session_uri_encrypted && body.madeForKids !== post.made_for_kids) {
-      return NextResponse.json({ error: "This video already has an active upload. Retry it before changing its audience declaration." }, { status: 409 });
+      changes.upload_session_uri_encrypted = null;
     }
     changes.made_for_kids = body.madeForKids;
+  }
+  if (Object.hasOwn(body, "tags")) {
+    if (!isValidYouTubeTags(body.tags)) {
+      return NextResponse.json({ error: "Tags must be comma-separated entries totaling no more than 500 characters." }, { status: 400 });
+    }
+    changes.tags = body.tags;
+  }
+  if (Object.hasOwn(body, "categoryId")) {
+    if (!isValidYouTubeCategoryId(body.categoryId)) {
+      return NextResponse.json({ error: "Choose a valid YouTube video category." }, { status: 400 });
+    }
+    changes.category_id = body.categoryId;
   }
   if (Object.hasOwn(body, "playlistId")) {
     if (body.playlistId !== null && typeof body.playlistId !== "string") {
@@ -101,7 +110,7 @@ export async function PATCH(request, context) {
     const madeForKids = Object.hasOwn(changes, "made_for_kids")
       ? changes.made_for_kids
       : post.made_for_kids;
-    if (post.manually_scheduled && typeof madeForKids !== "boolean") {
+    if (typeof madeForKids !== "boolean") {
       return NextResponse.json({ error: "Choose the audience declaration before retrying this video." }, { status: 400 });
     }
     changes.status = "queued";

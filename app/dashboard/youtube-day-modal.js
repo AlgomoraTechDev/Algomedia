@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCalendarData } from "./calendar-data-cache";
 import DriveMediaPicker from "./drive-media-picker";
+import {
+  DEFAULT_YOUTUBE_CATEGORY_ID,
+  parseYouTubeTags,
+  titleFromDriveFileName,
+  YOUTUBE_CATEGORIES,
+} from "../../lib/youtube-metadata";
 
 function dateInZone(date, timeZone) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
@@ -23,10 +29,6 @@ function formatDate(date) {
     .format(new Date(`${date}T12:00:00Z`));
 }
 
-function titleFromFileName(name = "") {
-  return name.replace(/\.[^.]+$/, "").replace(/[<>]/g, "").slice(0, 100).trim() || "Untitled video";
-}
-
 export default function YouTubeDayModal({ account, date, driveConnected, onClose, onDataChanged }) {
   const modalRef = useRef(null);
   const closeRef = useRef(null);
@@ -36,7 +38,15 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
   const [video, setVideo] = useState(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState(account.default_description || "");
-  const [madeForKids, setMadeForKids] = useState("");
+  const [madeForKids, setMadeForKids] = useState(
+    typeof account.default_made_for_kids === "boolean"
+      ? String(account.default_made_for_kids)
+      : "",
+  );
+  const [tagsText, setTagsText] = useState((account.default_tags || []).join(", "));
+  const [categoryId, setCategoryId] = useState(
+    account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID,
+  );
   const [playlistId, setPlaylistId] = useState("");
   const [playlists, setPlaylists] = useState([]);
   const [playlistError, setPlaylistError] = useState("");
@@ -133,9 +143,15 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
     const selected = items[0] || null;
     setVideo(selected);
     if (selected) {
-      setTitle(titleFromFileName(selected.name));
+      setTitle(titleFromDriveFileName(selected.name));
       setDescription(account.default_description || "");
-      setMadeForKids("");
+      setMadeForKids(
+        typeof account.default_made_for_kids === "boolean"
+          ? String(account.default_made_for_kids)
+          : "",
+      );
+      setTagsText((account.default_tags || []).join(", "));
+      setCategoryId(account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID);
       setPlaylistId("");
     }
   }
@@ -162,14 +178,22 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
           driveFileId: video.driveFileId,
           title,
           descriptionOverride: description === (account.default_description || "") ? null : description,
-          madeForKids: madeForKids === "true",
+          madeForKids: madeForKids === "" ? null : madeForKids === "true",
+          tags: parseYouTubeTags(tagsText),
+          categoryId,
           playlistId: playlistId || null,
         }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not schedule this YouTube video.");
       setVideo(null);
-      setMadeForKids("");
+      setMadeForKids(
+        typeof account.default_made_for_kids === "boolean"
+          ? String(account.default_made_for_kids)
+          : "",
+      );
+      setTagsText((account.default_tags || []).join(", "));
+      setCategoryId(account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID);
       setPlaylistId("");
       setShowComposer(false);
       await refreshAfterChange("Video added to the YouTube schedule.");
@@ -210,7 +234,13 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
                 setVideo(null);
                 setTitle("");
                 setDescription(account.default_description || "");
-                setMadeForKids("");
+                setMadeForKids(
+                  typeof account.default_made_for_kids === "boolean"
+                    ? String(account.default_made_for_kids)
+                    : "",
+                );
+                setTagsText((account.default_tags || []).join(", "));
+                setCategoryId(account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID);
                 setPlaylistId("");
                 setShowComposer((current) => !current);
               }}
@@ -234,7 +264,7 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
               {video && (
                 <div className="youtube-selected-video">
                   <strong>{video.name}</strong>
-                  <label>Video title<input value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} required /></label>
+                  <label>Video title (optional)<input value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} placeholder="Leave blank to use the Drive filename" /></label>
                 </div>
               )}
               <div className="composer-fields">
@@ -257,6 +287,24 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
                   </select>
                 </label>
                 <label>
+                  Tags (comma-separated)
+                  <input
+                    className="default-caption-input"
+                    value={tagsText}
+                    maxLength={500}
+                    onChange={(event) => setTagsText(event.target.value)}
+                    placeholder="Uses channel defaults"
+                  />
+                </label>
+                <label>
+                  Category
+                  <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+                    {YOUTUBE_CATEGORIES.map((category) => (
+                      <option key={category.id} value={category.id}>{category.title}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
                   Add to playlist (optional)
                   <select value={playlistId} onChange={(event) => setPlaylistId(event.target.value)} disabled={playlistsLoading}>
                     <option value="">{playlistsLoading ? "Loading playlists…" : "No playlist"}</option>
@@ -264,12 +312,12 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
                   </select>
                 </label>
               </div>
-              <p className="muted-copy">Choose the audience accurately. Playlists are optional; videos are uploaded privately and added to the selected playlist before their scheduled release.</p>
+              <p className="muted-copy">Choose the audience accurately. Channel defaults are prefilled and can be changed for this video. If the title is blank, the Drive filename is used. Playlists are optional.</p>
               {playlistError && <p className="setup-hint" role="status">{playlistError} <a href="/api/youtube/connect">Reconnect YouTube</a></p>}
               {!availableSlots.length && <p className="setup-hint">All configured posting times are taken for this date. Add another time in channel settings.</p>}
               <div className="composer-footer">
                 <span className="muted-copy">{video?.name || "Select a video to continue"}</span>
-                <button className="primary-button composer-submit" type="submit" disabled={saving || !video || !title.trim() || !selectedTime || madeForKids === ""}>
+                <button className="primary-button composer-submit" type="submit" disabled={saving || !video || !selectedTime || madeForKids === ""}>
                   {saving ? "Scheduling…" : "Schedule video"}
                 </button>
               </div>
@@ -301,6 +349,10 @@ function YouTubePostCard({ post, account, playlists, playlistError, onError, onC
   const [madeForKids, setMadeForKids] = useState(
     typeof post.made_for_kids === "boolean" ? String(post.made_for_kids) : "",
   );
+  const [tagsText, setTagsText] = useState((post.tags || []).join(", "));
+  const [categoryId, setCategoryId] = useState(
+    post.category_id || DEFAULT_YOUTUBE_CATEGORY_ID,
+  );
   const [playlistId, setPlaylistId] = useState(post.playlist_id || "");
   const [saving, setSaving] = useState(false);
   const scheduledAt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: account.timezone }).format(new Date(post.scheduled_at));
@@ -311,8 +363,18 @@ function YouTubePostCard({ post, account, playlists, playlistError, onError, onC
     setTitle(post.title);
     setDescription(post.description ?? account.default_description ?? "");
     setMadeForKids(typeof post.made_for_kids === "boolean" ? String(post.made_for_kids) : "");
+    setTagsText((post.tags || []).join(", "));
+    setCategoryId(post.category_id || DEFAULT_YOUTUBE_CATEGORY_ID);
     setPlaylistId(post.playlist_id || "");
-  }, [account.default_description, post.description, post.title, post.made_for_kids, post.playlist_id]);
+  }, [
+    account.default_description,
+    post.description,
+    post.title,
+    post.made_for_kids,
+    post.tags,
+    post.category_id,
+    post.playlist_id,
+  ]);
 
   async function update(changes, message) {
     setSaving(true);
@@ -359,16 +421,26 @@ function YouTubePostCard({ post, account, playlists, playlistError, onError, onC
             <>
               <label className="youtube-post-field">Title<input value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} /></label>
               <label className="youtube-post-field">Description<textarea value={description} maxLength={5000} rows={3} onChange={(event) => setDescription(event.target.value)} /></label>
-              {post.manually_scheduled && (
-                <label className="youtube-post-field">
-                  Audience declaration
-                  <select value={madeForKids} onChange={(event) => setMadeForKids(event.target.value)}>
-                    <option value="">Choose audience before upload…</option>
-                    <option value="true">Made for kids</option>
-                    <option value="false">Not made for kids</option>
-                  </select>
-                </label>
-              )}
+              <label className="youtube-post-field">
+                Audience declaration
+                <select value={madeForKids} onChange={(event) => setMadeForKids(event.target.value)}>
+                  <option value="">Choose audience before upload…</option>
+                  <option value="true">Made for kids</option>
+                  <option value="false">Not made for kids</option>
+                </select>
+              </label>
+              <label className="youtube-post-field">
+                Tags (comma-separated)
+                <input value={tagsText} maxLength={500} onChange={(event) => setTagsText(event.target.value)} />
+              </label>
+              <label className="youtube-post-field">
+                Category
+                <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+                  {YOUTUBE_CATEGORIES.map((category) => (
+                    <option key={category.id} value={category.id}>{category.title}</option>
+                  ))}
+                </select>
+              </label>
             </>
           )}
           {!post.youtube_video_id && (
@@ -389,7 +461,9 @@ function YouTubePostCard({ post, account, playlists, playlistError, onError, onC
           <div className="day-post-actions">
             {!post.youtube_video_id && (title !== post.title ||
               description !== currentDescription ||
-              (post.manually_scheduled && madeForKids !== (typeof post.made_for_kids === "boolean" ? String(post.made_for_kids) : "")) ||
+              madeForKids !== (typeof post.made_for_kids === "boolean" ? String(post.made_for_kids) : "") ||
+              tagsText !== (post.tags || []).join(", ") ||
+              categoryId !== (post.category_id || DEFAULT_YOUTUBE_CATEGORY_ID) ||
               playlistId !== (post.playlist_id || "")) && (
               <button
                 className="secondary-button"
@@ -398,9 +472,11 @@ function YouTubePostCard({ post, account, playlists, playlistError, onError, onC
                   const changes = {
                     title,
                     description: description === (account.default_description || "") ? null : description,
+                    tags: parseYouTubeTags(tagsText),
+                    categoryId,
                     playlistId: playlistId || null,
                   };
-                  if (post.manually_scheduled && madeForKids !== "") changes.madeForKids = madeForKids === "true";
+                  if (madeForKids !== "") changes.madeForKids = madeForKids === "true";
                   update(changes, "Video details saved.");
                 }}
                 disabled={saving}
@@ -408,7 +484,7 @@ function YouTubePostCard({ post, account, playlists, playlistError, onError, onC
                 Save details
               </button>
             )}
-            {post.status === "failed" && <button className="text-button" type="button" onClick={() => update({ status: "queued" }, "Video queued for publishing.")} disabled={saving}>Retry</button>}
+            {post.status === "failed" && <button className="text-button" type="button" onClick={() => update({ status: "queued" }, "Video queued for publishing.")} disabled={saving || typeof post.made_for_kids !== "boolean"}>Retry</button>}
             {!post.youtube_video_id && <button className="text-button remove-post-button" type="button" onClick={remove} disabled={saving}>Remove from schedule</button>}
           </div>
         </>

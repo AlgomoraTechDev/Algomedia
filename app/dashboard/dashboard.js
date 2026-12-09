@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "../../lib/supabase/client";
 import { invalidateCalendarData } from "./calendar-data-cache";
+import {
+  DEFAULT_YOUTUBE_CATEGORY_ID,
+  parseYouTubeTags,
+  YOUTUBE_CATEGORIES,
+} from "../../lib/youtube-metadata";
 import Calendar from "./calendar";
 import DayDetail from "./day-detail";
 import YouTubeDayModal from "./youtube-day-modal";
@@ -353,13 +358,13 @@ export default function Dashboard({ email, initialAccountId = "" }) {
                     }}
                     onError={setError}
                   />
-                  <YouTubeDescriptionSettings
+                  <YouTubeUploadDefaultsSettings
                     account={selectedAccount}
                     onSaved={async () => {
                       invalidateCalendarData(selectedAccount.id);
                       await loadAccounts();
                       setCalendarRefresh((current) => current + 1);
-                      setNotice("Default YouTube description saved.");
+                      setNotice("YouTube upload defaults saved.");
                     }}
                     onError={setError}
                   />
@@ -631,15 +636,53 @@ function DefaultCaptionSettings({ account, onSaved, onError }) {
   );
 }
 
-function YouTubeDescriptionSettings({ account, onSaved, onError }) {
+function YouTubeUploadDefaultsSettings({ account, onSaved, onError }) {
   const [description, setDescription] = useState(account.default_description || "");
+  const [madeForKids, setMadeForKids] = useState(
+    typeof account.default_made_for_kids === "boolean"
+      ? String(account.default_made_for_kids)
+      : "",
+  );
+  const [tagsText, setTagsText] = useState((account.default_tags || []).join(", "));
+  const [categoryId, setCategoryId] = useState(
+    account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID,
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setDescription(account.default_description || "");
-  }, [account.id, account.default_description]);
+    setMadeForKids(
+      typeof account.default_made_for_kids === "boolean"
+        ? String(account.default_made_for_kids)
+        : "",
+    );
+    setTagsText((account.default_tags || []).join(", "));
+    setCategoryId(account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID);
+  }, [
+    account.id,
+    account.default_description,
+    account.default_made_for_kids,
+    account.default_tags,
+    account.default_category_id,
+  ]);
 
-  async function saveDescription() {
+  const defaultAudience = madeForKids === "" ? null : madeForKids === "true";
+  const defaultTags = parseYouTubeTags(tagsText);
+  const savedAudience = typeof account.default_made_for_kids === "boolean"
+    ? account.default_made_for_kids
+    : null;
+  const hasChanges =
+    description !== (account.default_description || "") ||
+    defaultAudience !== savedAudience ||
+    tagsText !== (account.default_tags || []).join(", ") ||
+    categoryId !== (account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID);
+  const hasDefaults =
+    Boolean(description.trim()) ||
+    defaultAudience !== null ||
+    defaultTags.length > 0 ||
+    categoryId !== DEFAULT_YOUTUBE_CATEGORY_ID;
+
+  async function saveDefaults() {
     setSaving(true);
     onError("");
     try {
@@ -648,11 +691,16 @@ function YouTubeDescriptionSettings({ account, onSaved, onError }) {
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ defaultDescription: description }),
+          body: JSON.stringify({
+            defaultDescription: description,
+            defaultMadeForKids: defaultAudience,
+            defaultTags,
+            defaultCategoryId: categoryId,
+          }),
         },
       );
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not save the default description.");
+      if (!response.ok) throw new Error(result.error || "Could not save YouTube upload defaults.");
       await onSaved();
     } catch (saveError) {
       onError(saveError.message);
@@ -664,11 +712,48 @@ function YouTubeDescriptionSettings({ account, onSaved, onError }) {
   return (
     <details className="settings-panel settings-disclosure" name="account-settings">
       <summary>
-        <span>Default description</span>
-        <span className="settings-summary-value">{description.trim() ? "Configured" : "Not set"}</span>
+        <span>YouTube upload defaults</span>
+        <span className="settings-summary-value">{hasChanges ? "Unsaved changes" : hasDefaults ? "Configured" : "Not set"}</span>
       </summary>
       <div className="settings-disclosure-body">
-        <p className="panel-description">Used for queued videos unless you customize one.</p>
+        <p className="panel-description">Applied to new videos. You can edit these values for each video before upload.</p>
+        <label className="youtube-default-field">
+          Default audience
+          <select
+            className="default-caption-input"
+            value={madeForKids}
+            onChange={(event) => setMadeForKids(event.target.value)}
+          >
+            <option value="">Choose for each video</option>
+            <option value="true">Made for kids</option>
+            <option value="false">Not made for kids</option>
+          </select>
+          {!madeForKids && <small>Choose an audience for each video until you set a channel default.</small>}
+        </label>
+        <label className="youtube-default-field">
+          Default tags (comma-separated)
+          <input
+            className="default-caption-input"
+            value={tagsText}
+            maxLength={500}
+            onChange={(event) => setTagsText(event.target.value)}
+            placeholder="tutorial, product review, how-to"
+          />
+        </label>
+        <label className="youtube-default-field">
+          Default category
+          <select
+            className="default-caption-input"
+            value={categoryId}
+            onChange={(event) => setCategoryId(event.target.value)}
+          >
+            {YOUTUBE_CATEGORIES.map((category) => (
+              <option key={category.id} value={category.id}>{category.title}</option>
+            ))}
+          </select>
+        </label>
+        <label className="youtube-default-field">
+          Default description
         <textarea
           className="default-caption-input"
           aria-label={`Default YouTube description for ${account.title}`}
@@ -678,14 +763,15 @@ function YouTubeDescriptionSettings({ account, onSaved, onError }) {
           placeholder="Write the default video description"
           rows={4}
         />
-        {description !== (account.default_description || "") && (
+        </label>
+        {hasChanges && (
           <button
             className="secondary-button save-schedule"
             type="button"
-            onClick={saveDescription}
+            onClick={saveDefaults}
             disabled={saving}
           >
-            {saving ? "Saving..." : "Save description"}
+            {saving ? "Saving..." : "Save upload defaults"}
           </button>
         )}
       </div>

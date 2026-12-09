@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../../../lib/auth/server";
 import { getDriveAccessToken, listVideosInFolder } from "../../../../../../lib/google/drive";
 import { getNextAvailableDailySlot } from "../../../../../../lib/scheduling/daily-slots";
+import { DEFAULT_YOUTUBE_CATEGORY_ID } from "../../../../../../lib/youtube-metadata";
 
 export async function POST(request, context) {
   const { user, supabase } = await getCurrentUser();
@@ -19,7 +20,7 @@ export async function POST(request, context) {
 
   const { data: account, error: accountError } = await supabase
     .from("youtube_accounts")
-    .select("id,schedule_times,timezone")
+    .select("id,schedule_times,timezone,default_made_for_kids,default_tags,default_category_id")
     .eq("id", accountId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -58,6 +59,9 @@ export async function POST(request, context) {
         video_name: video.name,
         title: video.name.replace(/\.[^.]+$/, "").replace(/[<>]/g, "").slice(0, 100).trim() || "Untitled video",
         description: null,
+        made_for_kids: account.default_made_for_kids,
+        tags: account.default_tags || [],
+        category_id: account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID,
         scheduled_at: nextTime.toISOString(),
       };
     });
