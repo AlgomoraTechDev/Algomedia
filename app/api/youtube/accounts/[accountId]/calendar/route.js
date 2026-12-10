@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../../../lib/auth/server";
 import { getDriveAccessToken, getDriveFileMetadata } from "../../../../../../lib/google/drive";
+import { verifyContentSceneMedia } from "../../../../../../lib/google/drive-content";
 import { getYouTubeAccessToken } from "../../../../../../lib/google/youtube";
 import { getYouTubePlaylist } from "../../../../../../lib/google/youtube-playlists";
+import { allocateYouTubeVideoTitles } from "../../../../../../lib/google/youtube-titles";
 import { localDateTimeToDate } from "../../../../../../lib/scheduling/daily-slots";
 import {
   DEFAULT_YOUTUBE_CATEGORY_ID,
@@ -27,7 +29,7 @@ export async function GET(request, context) {
 
   const { data: account, error: accountError } = await supabase
     .from("youtube_accounts")
-    .select("id,title,handle,timezone,schedule_times,drive_folder_name,default_description,default_made_for_kids,default_tags,default_category_id")
+    .select("id,title,handle,timezone,schedule_times,drive_folder_name,default_description,default_made_for_kids,default_tags,default_category_id,default_video_title_prefix,next_video_title_number")
     .eq("id", accountId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -50,10 +52,11 @@ export async function GET(request, context) {
 
   const { data: posts, error: postsError } = await supabase
     .from("scheduled_youtube_posts")
-    .select("id,account_id,drive_file_id,video_name,title,description,tags,category_id,scheduled_at,status,youtube_video_id,error_message,published_at,created_at,manually_scheduled,made_for_kids,playlist_id,playlist_title,playlist_item_id")
+    .select("id,account_id,drive_file_id,video_name,title,description,tags,category_id,scheduled_at,status,youtube_video_id,error_message,published_at,created_at,manually_scheduled,made_for_kids,playlist_id,playlist_title,playlist_item_id,content_story_file_id,content_scene_id")
     .eq("account_id", account.id)
-    .gte("scheduled_at", start.toISOString())
-    .lt("scheduled_at", end.toISOString())
+    .or(
+      `and(scheduled_at.gte.${start.toISOString()},scheduled_at.lt.${end.toISOString()}),and(published_at.gte.${start.toISOString()},published_at.lt.${end.toISOString()})`,
+    )
     .order("scheduled_at", { ascending: true });
   if (postsError) throw postsError;
   return NextResponse.json({ account, posts: posts || [] });
@@ -103,7 +106,7 @@ export async function POST(request, context) {
 
   const { data: account, error: accountError } = await supabase
     .from("youtube_accounts")
-    .select("id,timezone,schedule_times")
+    .select("id,timezone,schedule_times,default_made_for_kids,default_tags,default_category_id,default_video_title_prefix")
     .eq("id", accountId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -173,11 +176,32 @@ export async function POST(request, context) {
   if (occupied) return NextResponse.json({ error: "That posting time is already used for this channel." }, { status: 409 });
 
   let metadata;
+  let driveToken;
   try {
-    const driveToken = await getDriveAccessToken(user.id);
+    driveToken = await getDriveAccessToken(user.id);
     metadata = await getDriveFileMetadata(driveToken, body.driveFileId.trim());
   } catch (error) {
     return NextResponse.json({ error: error.message || "Could not access the selected Drive video." }, { status: 502 });
+  }
+  if (body.contentStoryFileId !== undefined || body.contentSceneId !== undefined) {
+    if (
+      typeof body.contentStoryFileId !== "string" ||
+      typeof body.contentSceneId !== "string"
+    ) {
+      return NextResponse.json({ error: "Choose a valid saved story and scene." }, { status: 400 });
+    }
+    try {
+      await verifyContentSceneMedia(
+        driveToken,
+        body.contentStoryFileId,
+        body.contentSceneId,
+        "youtube",
+        account.id,
+        [body.driveFileId.trim()],
+      );
+    } catch (error) {
+      return NextResponse.json({ error: error.message }, { status: error.status || 400 });
+    }
   }
   if (metadata.trashed || !metadata.mimeType?.startsWith("video/")) {
     return NextResponse.json({ error: "Choose a video file that is still available in Google Drive." }, { status: 400 });
@@ -195,6 +219,18 @@ export async function POST(request, context) {
   if (existingError) throw existingError;
   if (existing) return NextResponse.json({ error: "This Drive video is already in this channel’s schedule." }, { status: 409 });
 
+  const fallbackTitle = titleFromDriveFileName(metadata.name);
+  const title = body.title?.trim()
+    ? body.title.trim()
+    : (
+      await allocateYouTubeVideoTitles(
+        supabase,
+        account.id,
+        account.default_video_title_prefix,
+        1,
+        [fallbackTitle],
+      )
+    )[0];
   const { data: post, error: insertError } = await supabase
     .from("scheduled_youtube_posts")
     .insert({
@@ -202,7 +238,7 @@ export async function POST(request, context) {
       user_id: user.id,
       drive_file_id: metadata.id,
       video_name: metadata.name,
-      title: body.title?.trim() || titleFromDriveFileName(metadata.name),
+      title,
       description: body.descriptionOverride ?? null,
       tags,
       category_id: categoryId,
@@ -211,6 +247,8 @@ export async function POST(request, context) {
       made_for_kids: madeForKids,
       scheduled_at: scheduledAt.toISOString(),
       manually_scheduled: true,
+      content_story_file_id: body.contentStoryFileId || null,
+      content_scene_id: body.contentSceneId || null,
     })
     .select("id,scheduled_at")
     .single();

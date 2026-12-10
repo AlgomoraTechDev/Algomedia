@@ -31,7 +31,7 @@ export async function GET(_request, context) {
 }
 
 export async function PATCH(request, context) {
-  const { user } = await getCurrentUser();
+  const { user, supabase } = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   const { fileId } = await context.params;
   let body;
@@ -44,14 +44,35 @@ export async function PATCH(request, context) {
   if (validationError) return NextResponse.json({ error: validationError }, { status: 400 });
 
   try {
+    if (!(await targetsBelongToUser(supabase, user.id, body.targets || []))) {
+      return NextResponse.json({ error: "One or more selected social accounts are no longer connected to your profile." }, { status: 400 });
+    }
     const token = await getDriveAccessToken(user.id);
-    const story = normalizeContentStory(body);
-    const file = await updateContentStory(token, fileId, story);
-    return NextResponse.json({ file, story });
+    const existing = await getContentStory(token, fileId);
+    const savedStory = normalizeContentStory(body, existing.story);
+    const file = await updateContentStory(token, fileId, savedStory);
+    return NextResponse.json({ file, story: savedStory });
   } catch (error) {
     console.error("Could not update an Algomedia content file.", error);
     return driveFailure(error, "Could not update this story in Google Drive.");
   }
+}
+
+async function targetsBelongToUser(supabase, userId, targets) {
+  const instagramIds = [...new Set(targets.filter((target) => target.platform === "instagram").map((target) => target.accountId))];
+  const youtubeIds = [...new Set(targets.filter((target) => target.platform === "youtube").map((target) => target.accountId))];
+  const checks = await Promise.all([
+    instagramIds.length
+      ? supabase.from("instagram_accounts").select("id").eq("user_id", userId).in("id", instagramIds)
+      : Promise.resolve({ data: [], error: null }),
+    youtubeIds.length
+      ? supabase.from("youtube_accounts").select("id").eq("user_id", userId).in("id", youtubeIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (checks[0].error) throw checks[0].error;
+  if (checks[1].error) throw checks[1].error;
+  return checks[0].data.length === instagramIds.length &&
+    checks[1].data.length === youtubeIds.length;
 }
 
 export async function DELETE(_request, context) {

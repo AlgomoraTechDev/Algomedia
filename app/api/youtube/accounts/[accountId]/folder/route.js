@@ -3,6 +3,7 @@ import { getCurrentUser } from "../../../../../../lib/auth/server";
 import { getDriveAccessToken, listVideosInFolder } from "../../../../../../lib/google/drive";
 import { getNextAvailableDailySlot } from "../../../../../../lib/scheduling/daily-slots";
 import { DEFAULT_YOUTUBE_CATEGORY_ID } from "../../../../../../lib/youtube-metadata";
+import { allocateYouTubeVideoTitles } from "../../../../../../lib/google/youtube-titles";
 
 export async function POST(request, context) {
   const { user, supabase } = await getCurrentUser();
@@ -20,7 +21,7 @@ export async function POST(request, context) {
 
   const { data: account, error: accountError } = await supabase
     .from("youtube_accounts")
-    .select("id,schedule_times,timezone,default_made_for_kids,default_tags,default_category_id")
+    .select("id,schedule_times,timezone,default_made_for_kids,default_tags,default_category_id,default_video_title_prefix")
     .eq("id", accountId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -67,6 +68,18 @@ export async function POST(request, context) {
     });
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+  if (posts.length && account.default_video_title_prefix?.trim()) {
+    const titles = await allocateYouTubeVideoTitles(
+      supabase,
+      account.id,
+      account.default_video_title_prefix,
+      posts.length,
+      posts.map((post) => post.title),
+    );
+    posts.forEach((post, index) => {
+      post.title = titles[index];
+    });
   }
 
   const { error: updateError } = await supabase

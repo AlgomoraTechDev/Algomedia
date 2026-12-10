@@ -143,7 +143,7 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
     const selected = items[0] || null;
     setVideo(selected);
     if (selected) {
-      setTitle(titleFromDriveFileName(selected.name));
+      setTitle("");
       setDescription(account.default_description || "");
       setMadeForKids(
         typeof account.default_made_for_kids === "boolean"
@@ -264,7 +264,19 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
               {video && (
                 <div className="youtube-selected-video">
                   <strong>{video.name}</strong>
-                  <label>Video title (optional)<input value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} placeholder="Leave blank to use the Drive filename" /></label>
+                  <label>
+                    Video title override (optional)
+                    <input
+                      value={title}
+                      maxLength={100}
+                      onChange={(event) => setTitle(event.target.value)}
+                      placeholder={
+                        account.default_video_title_prefix
+                          ? `${account.default_video_title_prefix} ${account.next_video_title_number || 1}`
+                          : titleFromDriveFileName(video.name)
+                      }
+                    />
+                  </label>
                 </div>
               )}
               <div className="composer-fields">
@@ -312,7 +324,7 @@ export default function YouTubeDayModal({ account, date, driveConnected, onClose
                   </select>
                 </label>
               </div>
-              <p className="muted-copy">Choose the audience accurately. Channel defaults are prefilled and can be changed for this video. If the title is blank, the Drive filename is used. Playlists are optional.</p>
+              <p className="muted-copy">Choose the audience accurately. Channel defaults are prefilled and can be changed for this video. Leave the title blank to use the channel’s next numbered title, or the Drive filename if no common name is configured. Playlists are optional.</p>
               {playlistError && <p className="setup-hint" role="status">{playlistError} <a href="/api/youtube/connect">Reconnect YouTube</a></p>}
               {!availableSlots.length && <p className="setup-hint">All configured posting times are taken for this date. Add another time in channel settings.</p>}
               <div className="composer-footer">

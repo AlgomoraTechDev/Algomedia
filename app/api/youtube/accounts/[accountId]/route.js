@@ -44,6 +44,12 @@ export async function PATCH(request, context) {
     }
     changes.default_category_id = body.defaultCategoryId;
   }
+  if (Object.hasOwn(body, "defaultVideoTitlePrefix")) {
+    if (typeof body.defaultVideoTitlePrefix !== "string" || body.defaultVideoTitlePrefix.trim().length > 90) {
+      return NextResponse.json({ error: "The common video title must be 90 characters or fewer." }, { status: 400 });
+    }
+    changes.default_video_title_prefix = body.defaultVideoTitlePrefix.trim();
+  }
   if (!Object.keys(changes).length) {
     return NextResponse.json({ error: "Provide at least one upload default to save." }, { status: 400 });
   }
@@ -54,7 +60,7 @@ export async function PATCH(request, context) {
     .update(changes)
     .eq("id", accountId)
     .eq("user_id", user.id)
-    .select("id,default_description,default_made_for_kids,default_tags,default_category_id")
+    .select("id,default_description,default_made_for_kids,default_tags,default_category_id,default_video_title_prefix,next_video_title_number")
     .maybeSingle();
   if (error) throw error;
   if (!data) return NextResponse.json({ error: "Channel not found." }, { status: 404 });
@@ -63,6 +69,8 @@ export async function PATCH(request, context) {
     defaultMadeForKids: data.default_made_for_kids,
     defaultTags: data.default_tags,
     defaultCategoryId: data.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID,
+    defaultVideoTitlePrefix: data.default_video_title_prefix || "",
+    nextVideoTitleNumber: data.next_video_title_number || 1,
   });
 }
 

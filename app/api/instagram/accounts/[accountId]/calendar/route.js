@@ -4,6 +4,7 @@ import {
   getDriveAccessToken,
   getDriveFileMetadata,
 } from "../../../../../../lib/google/drive";
+import { verifyContentSceneMedia } from "../../../../../../lib/google/drive-content";
 import { localDateTimeToDate } from "../../../../../../lib/scheduling/daily-slots";
 
 const MAX_MEDIA_ITEMS = 10;
@@ -53,11 +54,12 @@ export async function GET(request, context) {
   const { data: posts, error: postsError } = await supabase
     .from("scheduled_posts")
     .select(
-      "id,account_id,drive_file_id,video_name,caption,scheduled_at,status,error_message,published_at,created_at,media_storage_path,manually_scheduled,media_items:scheduled_post_media(id,drive_file_id,media_name,mime_type,position,size_bytes,storage_path,instagram_container_id)",
+      "id,account_id,drive_file_id,video_name,caption,scheduled_at,status,error_message,published_at,created_at,media_storage_path,manually_scheduled,content_story_file_id,content_scene_id,media_items:scheduled_post_media(id,drive_file_id,media_name,mime_type,position,size_bytes,storage_path,instagram_container_id)",
     )
     .eq("account_id", account.id)
-    .gte("scheduled_at", start.toISOString())
-    .lt("scheduled_at", end.toISOString())
+    .or(
+      `and(scheduled_at.gte.${start.toISOString()},scheduled_at.lt.${end.toISOString()}),and(published_at.gte.${start.toISOString()},published_at.lt.${end.toISOString()})`,
+    )
     .order("scheduled_at", { ascending: true });
   if (postsError) throw postsError;
 
@@ -159,6 +161,27 @@ export async function POST(request, context) {
     );
   }
 
+  if (body.contentStoryFileId !== undefined || body.contentSceneId !== undefined) {
+    if (
+      typeof body.contentStoryFileId !== "string" ||
+      typeof body.contentSceneId !== "string"
+    ) {
+      return NextResponse.json({ error: "Choose a valid saved story and scene." }, { status: 400 });
+    }
+    try {
+      await verifyContentSceneMedia(
+        accessToken,
+        body.contentStoryFileId,
+        body.contentSceneId,
+        "instagram",
+        account.id,
+        body.media.map((item) => item.driveFileId.trim()),
+      );
+    } catch (error) {
+      return NextResponse.json({ error: error.message }, { status: error.status || 400 });
+    }
+  }
+
   let media;
   try {
     media = await Promise.all(
@@ -252,6 +275,8 @@ export async function POST(request, context) {
       caption,
       manually_scheduled: true,
       scheduled_at: scheduledAt.toISOString(),
+      content_story_file_id: body.contentStoryFileId || null,
+      content_scene_id: body.contentSceneId || null,
     })
     .select("id")
     .single();

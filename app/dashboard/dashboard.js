@@ -650,6 +650,9 @@ function YouTubeUploadDefaultsSettings({ account, onSaved, onError }) {
   const [categoryId, setCategoryId] = useState(
     account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID,
   );
+  const [videoTitlePrefix, setVideoTitlePrefix] = useState(
+    account.default_video_title_prefix || "",
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -661,12 +664,14 @@ function YouTubeUploadDefaultsSettings({ account, onSaved, onError }) {
     );
     setTagsText((account.default_tags || []).join(", "));
     setCategoryId(account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID);
+    setVideoTitlePrefix(account.default_video_title_prefix || "");
   }, [
     account.id,
     account.default_description,
     account.default_made_for_kids,
     account.default_tags,
     account.default_category_id,
+    account.default_video_title_prefix,
   ]);
 
   const defaultAudience = madeForKids === "" ? null : madeForKids === "true";
@@ -678,12 +683,14 @@ function YouTubeUploadDefaultsSettings({ account, onSaved, onError }) {
     description !== (account.default_description || "") ||
     defaultAudience !== savedAudience ||
     tagsText !== (account.default_tags || []).join(", ") ||
-    categoryId !== (account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID);
+    categoryId !== (account.default_category_id || DEFAULT_YOUTUBE_CATEGORY_ID) ||
+    videoTitlePrefix !== (account.default_video_title_prefix || "");
   const hasDefaults =
     Boolean(description.trim()) ||
     defaultAudience !== null ||
     defaultTags.length > 0 ||
-    categoryId !== DEFAULT_YOUTUBE_CATEGORY_ID;
+    categoryId !== DEFAULT_YOUTUBE_CATEGORY_ID ||
+    Boolean(videoTitlePrefix.trim());
 
   async function saveDefaults() {
     setSaving(true);
@@ -699,6 +706,7 @@ function YouTubeUploadDefaultsSettings({ account, onSaved, onError }) {
             defaultMadeForKids: defaultAudience,
             defaultTags,
             defaultCategoryId: categoryId,
+            defaultVideoTitlePrefix: videoTitlePrefix,
           }),
         },
       );
@@ -754,6 +762,17 @@ function YouTubeUploadDefaultsSettings({ account, onSaved, onError }) {
               <option key={category.id} value={category.id}>{category.title}</option>
             ))}
           </select>
+        </label>
+        <label className="youtube-default-field">
+          Common video title (numbered automatically)
+          <input
+            className="default-caption-input"
+            value={videoTitlePrefix}
+            maxLength={90}
+            onChange={(event) => setVideoTitlePrefix(event.target.value)}
+            placeholder="Brand video"
+          />
+          <small>New scheduled videos get the next number. You can override each title before upload.</small>
         </label>
         <label className="youtube-default-field">
           Default description

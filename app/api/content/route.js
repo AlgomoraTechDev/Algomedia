@@ -11,12 +11,43 @@ import {
 } from "../../../lib/content-stories";
 
 export async function GET() {
-  const { user } = await getCurrentUser();
+  const { user, supabase } = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
   try {
     const token = await getDriveAccessToken(user.id);
-    return NextResponse.json({ stories: await listContentStories(token) });
+    const [
+      { data: instagramAccounts, error: instagramError },
+      { data: youtubeAccounts, error: youtubeError },
+    ] = await Promise.all([
+      supabase
+        .from("instagram_accounts")
+        .select("id,username,timezone,schedule_times,default_caption")
+        .eq("user_id", user.id)
+        .order("username"),
+      supabase
+        .from("youtube_accounts")
+        .select("id,title,timezone,schedule_times,default_description,default_made_for_kids,default_tags,default_category_id,default_video_title_prefix,next_video_title_number")
+        .eq("user_id", user.id)
+        .order("title"),
+    ]);
+    if (instagramError) throw instagramError;
+    if (youtubeError) throw youtubeError;
+    return NextResponse.json({
+      stories: await listContentStories(token),
+      accounts: [
+        ...(instagramAccounts || []).map((account) => ({
+          ...account,
+          platform: "instagram",
+          name: `@${account.username}`,
+        })),
+        ...(youtubeAccounts || []).map((account) => ({
+          ...account,
+          platform: "youtube",
+          name: account.title,
+        })),
+      ],
+    });
   } catch (error) {
     console.error("Could not list Algomedia content in Google Drive.", error);
     return driveFailure(error, "Could not load content from Google Drive.");
@@ -24,7 +55,7 @@ export async function GET() {
 }
 
 export async function POST(request) {
-  const { user } = await getCurrentUser();
+  const { user, supabase } = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
   let body;
@@ -37,6 +68,9 @@ export async function POST(request) {
   if (validationError) return NextResponse.json({ error: validationError }, { status: 400 });
 
   try {
+    if (!(await targetsBelongToUser(supabase, user.id, body.targets || []))) {
+      return NextResponse.json({ error: "One or more selected social accounts are no longer connected to your profile." }, { status: 400 });
+    }
     const token = await getDriveAccessToken(user.id);
     const story = normalizeContentStory(body);
     const file = await createContentStory(token, story);
@@ -45,6 +79,23 @@ export async function POST(request) {
     console.error("Could not save an Algomedia content story to Google Drive.", error);
     return driveFailure(error, "Could not save this story to Google Drive.");
   }
+}
+
+async function targetsBelongToUser(supabase, userId, targets) {
+  const instagramIds = [...new Set(targets.filter((target) => target.platform === "instagram").map((target) => target.accountId))];
+  const youtubeIds = [...new Set(targets.filter((target) => target.platform === "youtube").map((target) => target.accountId))];
+  const checks = await Promise.all([
+    instagramIds.length
+      ? supabase.from("instagram_accounts").select("id").eq("user_id", userId).in("id", instagramIds)
+      : Promise.resolve({ data: [], error: null }),
+    youtubeIds.length
+      ? supabase.from("youtube_accounts").select("id").eq("user_id", userId).in("id", youtubeIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (checks[0].error) throw checks[0].error;
+  if (checks[1].error) throw checks[1].error;
+  return checks[0].data.length === instagramIds.length &&
+    checks[1].data.length === youtubeIds.length;
 }
 
 function driveFailure(error, message) {
