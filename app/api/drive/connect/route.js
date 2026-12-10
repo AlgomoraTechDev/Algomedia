@@ -28,7 +28,6 @@ export async function GET(request) {
       "openid email profile https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
     access_type: "offline",
     prompt: "consent",
-    include_granted_scopes: "true",
     state,
   }).toString();
 
