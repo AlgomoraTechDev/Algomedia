@@ -48,6 +48,10 @@ export async function POST(request) {
     new Set(body.clipFileIds.map((id) => id.trim())).size !== 5 ||
     typeof body.musicFolderId !== "string" ||
     !body.musicFolderId.trim() ||
+    !body.scheduleAccount ||
+    !["instagram", "youtube"].includes(body.scheduleAccount.platform) ||
+    typeof body.scheduleAccount.id !== "string" ||
+    !body.scheduleAccount.id.trim() ||
     !body.draft ||
     typeof body.draft !== "object" ||
     Array.isArray(body.draft)
@@ -105,6 +109,10 @@ export async function POST(request) {
         status: "queued",
         payload: {
           title: body.title.trim(),
+          scheduleAccount: {
+            platform: body.scheduleAccount.platform,
+            id: body.scheduleAccount.id.trim(),
+          },
           clipFileIds: clips.map((file) => file.id),
           musicFolderId: musicFolder.id,
           draft: {

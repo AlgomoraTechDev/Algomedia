@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../lib/auth/server";
-import { getDriveAccessToken, getDriveFileMetadata, listVideosInFolder } from "../../../../lib/google/drive";
+import { getDriveAccessToken, getDriveFileMetadata, listVideosInFolder, listFilesInFolder } from "../../../../lib/google/drive";
 
 export async function GET(request) {
   const { user } = await getCurrentUser();
@@ -16,6 +16,7 @@ export async function GET(request) {
       return NextResponse.json({ error: "Choose a valid Google Drive folder." }, { status: 400 });
     }
     const videos = await listVideosInFolder(token, folder.id);
+    const files = await listFilesInFolder(token, folder.id);
     const clips = new Map();
     const duplicates = new Set();
     for (const video of videos) {
@@ -34,6 +35,13 @@ export async function GET(request) {
     }
     return NextResponse.json({
       folder: { id: folder.id, name: folder.name },
+      linkFiles: files
+        .filter((file) => ["text/plain", "text/csv", "text/markdown"].includes(file.mimeType))
+        .map(({ id, name }) => ({ id, name })),
+      musicCount: files.filter((file) =>
+        ["audio/mpeg", "audio/mp4", "audio/aac", "audio/wav", "audio/x-wav", "audio/ogg", "audio/flac"].includes(file.mimeType) &&
+        Number(file.size || 0) <= 100 * 1024 * 1024,
+      ).length,
       clips: [...clips.entries()]
         .sort(([left], [right]) => left - right)
         .map(([number, video]) => ({

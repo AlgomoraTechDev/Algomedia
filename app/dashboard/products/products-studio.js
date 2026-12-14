@@ -163,6 +163,7 @@ export default function ProductsStudio({ email }) {
       return;
     }
     handledJobs.current.add(job.id);
+    let createdItem = null;
     const data = job.payload?.draft || {};
     const product = {
       ...data,
@@ -181,17 +182,69 @@ export default function ProductsStudio({ email }) {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "The rendered video could not be saved as a product.");
-      const item = { ...result.file, product: result.product };
-      setProducts((current) => [item, ...current]);
+      let savedProduct = result.product;
+      createdItem = { ...result.file, product: savedProduct };
+      setProducts((current) => [createdItem, ...current]);
+      let scheduleNotice = "Product video created.";
+      const target = job.payload?.scheduleAccount;
+      const account = accounts.find((candidate) => candidate.platform === target?.platform && candidate.id === target?.id);
+      if (!account) throw new Error("The video was created, but its selected publishing account is no longer connected.");
+      const slotResponse = await fetch(`/api/products/next-slot?platform=${encodeURIComponent(account.platform)}&accountId=${encodeURIComponent(account.id)}`, { cache: "no-store" });
+      const slotResult = await slotResponse.json();
+      if (!slotResponse.ok) throw new Error(`The video was created, but automatic scheduling failed: ${slotResult.error || "Could not find a posting time."}`);
+      const caption = postText(account.default_caption || "", savedProduct.affiliateLinks || []);
+      const description = postText(account.default_description || "", savedProduct.affiliateLinks || []);
+      const postBody = account.platform === "instagram"
+        ? { date: slotResult.date, time: slotResult.time, media: [{ driveFileId: savedProduct.outputDriveFileId }], captionOverride: caption }
+        : {
+            date: slotResult.date,
+            time: slotResult.time,
+            driveFileId: savedProduct.outputDriveFileId,
+            title: (savedProduct.title || "Product video").replace(/[<>]/g, "").slice(0, 100),
+            descriptionOverride: description,
+            tags: account.default_tags || [],
+            categoryId: account.default_category_id || "22",
+            madeForKids: account.default_made_for_kids,
+          };
+      const scheduleResponse = await fetch(`/api/${account.platform}/accounts/${encodeURIComponent(account.id)}/calendar`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(postBody),
+      });
+      const scheduleResult = await scheduleResponse.json();
+      if (!scheduleResponse.ok) throw new Error(`The video was created, but automatic scheduling failed: ${scheduleResult.error || "Could not schedule the post."}`);
+      const scheduledPosts = [{
+        platform: account.platform,
+        accountId: account.id,
+        accountName: account.name,
+        date: slotResult.date,
+        time: slotResult.time,
+        scheduledAt: scheduleResult.scheduledAt,
+        postId: scheduleResult.id,
+      }];
+      savedProduct = { ...savedProduct, scheduledPosts };
+      const updateResponse = await fetch(`/api/products/${encodeURIComponent(result.file.id)}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(savedProduct),
+      });
+      const updateResult = await updateResponse.json();
+      if (updateResponse.ok) savedProduct = updateResult.product;
+      else savedProduct = { ...savedProduct, scheduledPosts };
+      scheduleNotice = updateResponse.ok
+        ? `Created and scheduled on ${account.name} for ${slotResult.date} at ${slotResult.time}.`
+        : `Scheduled on ${account.name} for ${slotResult.date} at ${slotResult.time}; refresh Drive product details to sync the calendar.`;
+      const item = { ...result.file, product: savedProduct };
+      setProducts((current) => current.map((existing) => existing.id === item.id ? item : existing));
       setSelectedFileId(item.id);
-      setDraft(result.product);
-      setView("editor");
-      setNotice("The combined video was saved to your Google Drive Products folder.");
+      setDraft(savedProduct);
+      setView("calendar");
+      setNotice(scheduleNotice);
       setError("");
     } catch (saveError) {
-      setError(`${saveError.message} The rendered MP4 remains in Google Drive; reload to retry saving its product details.`);
+      if (createdItem) {
+        setSelectedFileId(createdItem.id);
+        setDraft(createdItem.product);
+      }
+      setError(`${saveError.message} The rendered MP4 remains in Google Drive.`);
     }
-  }, [products]);
+  }, [accounts, products]);
 
   useEffect(() => {
     let active = true;
@@ -262,19 +315,63 @@ export default function ProductsStudio({ email }) {
 
   async function loadSourceFolder({ folderId, folderName }) {
     setSourceError("");
+    setError("");
+    setNotice("");
+    if (!selectedAccount) throw new Error("Choose the account for the scheduled post first.");
+    if (!(selectedAccount.schedule_times || []).length) throw new Error("Add a posting time to the selected account before creating product posts.");
+    if (selectedAccount.platform === "youtube" && typeof selectedAccount.default_made_for_kids !== "boolean") {
+      throw new Error("Set the YouTube channel’s made-for-kids default before creating product posts.");
+    }
     const response = await fetch(`/api/products/drive-folder?folderId=${encodeURIComponent(folderId)}`, {
       cache: "no-store",
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Could not read the selected video folder.");
+    if (result.missingNumbers.length) throw new Error(`Missing video number${result.missingNumbers.length === 1 ? "" : "s"} ${result.missingNumbers.join(", ")}.`);
+    if (!result.musicCount) throw new Error("Add at least one supported licensed audio track to the selected folder.");
+    if ((result.linkFiles || []).length !== 1) throw new Error("Keep exactly one .txt, .csv, or .md file with five affiliate links in the selected folder.");
+    const linksResponse = await fetch(`/api/products/links/${encodeURIComponent(result.linkFiles[0].id)}`, { cache: "no-store" });
+    const linksResult = await linksResponse.json();
+    if (!linksResponse.ok) throw new Error(linksResult.error || "Could not read the five affiliate links.");
+    const postCopy = postText(
+      selectedAccount.platform === "instagram" ? selectedAccount.default_caption || "" : selectedAccount.default_description || "",
+      linksResult.links,
+    );
+    if (selectedAccount.platform === "instagram" && postCopy.length > 2200) throw new Error("The account caption and five affiliate links exceed Instagram’s 2,200 character limit.");
+    if (selectedAccount.platform === "youtube" && postCopy.length > 5000) throw new Error("The account description and five affiliate links exceed YouTube’s 5,000 character limit.");
+    const clips = result.clips.map((clip) => ({ driveFileId: clip.driveFileId, name: clip.name }));
+    const title = folderName.trim().slice(0, 160) || "Product video";
     setSourceFolder({ id: folderId, name: folderName });
-    setDraft((current) => ({
-      ...current,
-      sourceClips: result.clips.map((clip) => ({ driveFileId: clip.driveFileId, name: clip.name })),
-    }));
-    setSourceError(result.missingNumbers.length
-      ? `Missing video number${result.missingNumbers.length === 1 ? "" : "s"} ${result.missingNumbers.join(", ")}. Name each file Product (n).mp4 or Products (n).mp4.`
-      : "");
+    setDraft({ ...blankDraft(), title, sourceClips: clips, affiliateLinks: linksResult.links });
+    setMusicFolder({ id: folderId, name: folderName });
+    setLinksFile(result.linkFiles[0]);
+    setRendering(true);
+    try {
+      const renderResponse = await fetch("/api/products/render", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          clipFileIds: clips.map((clip) => clip.driveFileId),
+          musicFolderId: folderId,
+          scheduleAccount: { platform: selectedAccount.platform, id: selectedAccount.id },
+          draft: {
+            sourceClips: clips,
+            affiliateLinks: linksResult.links,
+            caption: selectedAccount.default_caption || "",
+            description: selectedAccount.default_description || "",
+            tags: selectedAccount.default_tags || [],
+            categoryId: selectedAccount.default_category_id || "22",
+            madeForKids: selectedAccount.default_made_for_kids ?? null,
+          },
+        }),
+      });
+      const renderResult = await renderResponse.json();
+      if (!renderResponse.ok) throw new Error(renderResult.error || "Could not queue the product video.");
+      setJobs((current) => [renderResult.job, ...current.filter((job) => job.id !== renderResult.job.id)]);
+      setNotice(`Rendering started. The finished video will be scheduled on ${selectedAccount.name} at its next open posting time.`);
+    } finally {
+      setRendering(false);
+    }
   }
 
   async function loadLinksFile(items) {
@@ -490,18 +587,18 @@ export default function ProductsStudio({ email }) {
           <a className="content-back-link" href="/dashboard">← Back to dashboard</a>
           <p className="eyebrow">PRODUCT CONTENT STUDIO</p>
           <h1>Products</h1>
-          <p className="intro">Combine five Drive clips, add licensed music, and schedule the finished video.</p>
+          <p className="intro">Choose a Drive folder to combine five clips and automatically schedule the finished video.</p>
         </div>
         <div className="content-page-actions">
           <button className="secondary-button" type="button" onClick={() => setView("calendar")}>Calendar</button>
-          <button className="primary-button content-new-button" type="button" onClick={startNewProduct}>+ Create product</button>
         </div>
       </section>
 
       {error && <p className="error-message dashboard-message" role="alert">{error}</p>}
       {notice && <p className="success-message dashboard-message" role="status">{notice}</p>}
       <p className="products-setup-note">
-        Video rendering requires the Supabase render-jobs migration and the separate Docker worker described in <code>worker/products/README.md</code>.
+        Select a folder with five numbered videos, exactly one five-link text file, and licensed audio tracks. The video is scheduled on the selected account’s next open posting time.
+        Rendering requires the Supabase migration and worker described in <code>worker/products/README.md</code>.
       </p>
       {loading ? (
         <p className="content-storage-note products-loading">Loading products from Google Drive…</p>
@@ -513,6 +610,17 @@ export default function ProductsStudio({ email }) {
               <p>Scheduled product videos across your connected accounts.</p>
             </div>
             <div className="content-calendar-controls">
+              <label className="products-account-picker">
+                Account
+                <select value={accountId} onChange={(event) => setAccountId(event.target.value)} disabled={!accounts.length}>
+                  {!accounts.length && <option value="">Connect an account first</option>}
+                  {accounts.map((account) => <option value={account.id} key={accountKey(account)}>{account.platform === "instagram" ? "Instagram" : "YouTube"} · {account.name}</option>)}
+                </select>
+              </label>
+              <DrivePicker
+                folderName={sourceFolder?.name}
+                onFolderSelected={(folder) => loadSourceFolder(folder).catch((folderError) => setError(folderError.message))}
+              />
               <button className="calendar-nav-button" type="button" aria-label="Previous month" onClick={() => setMonth((value) => shiftMonth(value, -1))}>‹</button>
               <strong>{monthLabel(month)}</strong>
               <button className="calendar-nav-button" type="button" aria-label="Next month" onClick={() => setMonth((value) => shiftMonth(value, 1))}>›</button>
@@ -537,7 +645,7 @@ export default function ProductsStudio({ email }) {
               );
             })}
           </div>
-          {!products.length && <p className="content-list-empty">No saved products yet. Create one to start scheduling product videos.</p>}
+          {!products.length && <p className="content-list-empty">No product videos yet. Choose a Drive folder above to create and schedule one.</p>}
           {futureJobs.length > 0 && (
             <p className="products-render-status" role="status">
               {futureJobs.length} render job{futureJobs.length === 1 ? "" : "s"} {futureJobs.some((job) => job.status === "processing") ? "processing" : "queued"}.
@@ -554,7 +662,6 @@ export default function ProductsStudio({ email }) {
           <aside className="content-story-list products-list">
             <div className="content-list-heading">
               <div><h2>Saved products</h2><p>{products.length} in Google Drive</p></div>
-              <button className="secondary-button content-new-button" type="button" onClick={startNewProduct}>+ New</button>
             </div>
             {products.length ? (
               <div className="content-story-items">

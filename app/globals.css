@@ -3355,6 +3355,18 @@ body {
   font-size: 12px;
 }
 
+.products-account-picker {
+  display: grid;
+  gap: 4px;
+  color: #747b75;
+  font-size: 11px;
+}
+
+.products-account-picker select {
+  min-width: 170px;
+  max-width: 230px;
+}
+
 .content-calendar-filters,
 .content-calendar-legend {
   flex-wrap: wrap;

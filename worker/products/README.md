@@ -7,6 +7,7 @@ This Docker service polls `product_render_jobs` in Supabase, renders queued prod
 - Put five video files in a Google Drive folder with names `Product (1).mp4` through `Product (5).mp4`, or `Products (1).mp4` through `Products (5).mp4`. MOV files are also accepted when their names use either numbered pattern.
 - Put exactly five HTTPS affiliate URLs, one per line and in matching order, in a `.txt`, `.csv`, or `.md` file. A line may optionally start with `1.`, `2)`, and similar numbering.
 - Choose a Drive folder containing audio you own or are licensed to use. The worker randomly selects one supported audio file for each render.
+- In the Products page, select one folder that contains all five videos, exactly one affiliate-links file, and at least one supported audio track. The finished video is scheduled to the selected account's next available configured posting time.
 - The first clip sets the output frame dimensions (maximum 1920 pixels per side). Other clips are scaled to fit and padded; source audio is omitted. Music is mixed into an H.264/AAC MP4.
 
 The five source files must total at most 500 MB. The completed video is limited to 15 minutes and 500 MB. Large or unusual source codecs may fail to render; the job reports its failure in the Products page and worker logs.
