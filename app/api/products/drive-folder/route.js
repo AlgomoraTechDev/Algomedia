@@ -19,7 +19,7 @@ export async function GET(request) {
     const clips = new Map();
     const duplicates = new Set();
     for (const video of videos) {
-      const match = /^product\s*\(([1-5])\)(?:\.[^.]+)?$/i.exec(video.name.trim());
+      const match = /^products?\s*\(([1-5])\)(?:\.[^.]+)?$/i.exec(video.name.trim());
       if (!match) continue;
       const number = Number(match[1]);
       if (clips.has(number)) duplicates.add(number);
@@ -28,7 +28,7 @@ export async function GET(request) {
     const missingNumbers = [1, 2, 3, 4, 5].filter((number) => !clips.has(number));
     if (duplicates.size) {
       return NextResponse.json(
-        { error: `More than one video matches Product (${[...duplicates].sort().join(", ")}). Keep only one file per number in the folder.` },
+        { error: `More than one video matches Product(s) (${[...duplicates].sort().join(", ")}). Keep only one file per number in the folder.` },
         { status: 409 },
       );
     }

@@ -81,10 +81,10 @@ export async function POST(request) {
       return NextResponse.json({ error: "Every selected source clip must be an available Drive video." }, { status: 400 });
     }
     if (clips.some((file, index) =>
-      !new RegExp(`^product\\\\s*\\\\(${index + 1}\\\\)(?:\\\\.[^.]+)?$`, "i").test(file.name || ""),
+      !new RegExp("^products?\\s*\\(" + (index + 1) + "\\)(?:\\.[^.]+)?$", "i").test(file.name || ""),
     )) {
       return NextResponse.json(
-        { error: "Select the five source videos in Product (1) through Product (5) order." },
+        { error: "Select the five source videos in Product (1) through (5), or Products (1) through (5), order." },
         { status: 400 },
       );
     }

@@ -273,7 +273,7 @@ export default function ProductsStudio({ email }) {
       sourceClips: result.clips.map((clip) => ({ driveFileId: clip.driveFileId, name: clip.name })),
     }));
     setSourceError(result.missingNumbers.length
-      ? `Add video files named Product (${result.missingNumbers.join("), Product (")}) to this folder.`
+      ? `Missing video number${result.missingNumbers.length === 1 ? "" : "s"} ${result.missingNumbers.join(", ")}. Name each file Product (n).mp4 or Products (n).mp4.`
       : "");
   }
 
@@ -299,7 +299,7 @@ export default function ProductsStudio({ email }) {
     setError("");
     setNotice("");
     if (draft.sourceClips.length !== 5) {
-      setError("Choose a folder containing Product (1).mp4 through Product (5).mp4 before rendering.");
+      setError("Choose a folder containing Product (1) through (5), or Products (1) through (5), before rendering.");
       return;
     }
     if (draft.affiliateLinks.length !== 5) {
@@ -607,7 +607,7 @@ export default function ProductsStudio({ email }) {
               <>
                 <section className="products-input-card">
                   <div className="content-scenes-heading">
-                    <div><h3>Five source videos</h3><p>Choose the Drive folder containing Product (1).mp4 through Product (5).mp4.</p></div>
+                    <div><h3>Five source videos</h3><p>Choose a Drive folder containing numbered Product (1) through (5) videos. “Products” also works.</p></div>
                   </div>
                   <DrivePicker
                     folderName={sourceFolder?.name}

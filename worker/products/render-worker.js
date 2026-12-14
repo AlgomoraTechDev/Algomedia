@@ -411,7 +411,7 @@ async function processJob(job) {
     if (clips.some((file, index) =>
       file.trashed ||
       !file.mimeType?.startsWith("video/") ||
-      !new RegExp(`^product\\s*\\(${index + 1}\\)(?:\\.[^.]+)?$`, "i").test(file.name || ""),
+      !new RegExp("^products?\\s*\\(" + (index + 1) + "\\)(?:\\.[^.]+)?$", "i").test(file.name || ""),
     )) {
       throw new Error("One or more product clips are missing or are not videos.");
     }
