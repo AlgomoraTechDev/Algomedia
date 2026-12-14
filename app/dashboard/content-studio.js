@@ -53,20 +53,8 @@ function shiftMonth(month, offset) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-function buildFlowPrompt(story, scene) {
-  const characters = (scene.characterIds || [])
-    .map((id) => story.characters.find((character) => character.id === id))
-    .filter(Boolean)
-    .map((character) => `- ${character.name}: ${character.description || "Use the attached reference image to maintain this character's appearance."}`)
-    .join("\n");
-  return [
-    `Story: ${story.title || "(untitled)"}`,
-    `Story outline: ${story.summary || "(no outline provided)"}`,
-    `Scene: ${scene.title}`,
-    `Scene prompt: ${scene.prompt || "(write the scene prompt in Algomedia first)"}`,
-    characters ? `Character references:\n${characters}` : "",
-    "Use the attached character reference images to keep character appearance consistent.",
-  ].filter(Boolean).join("\n\n");
+function getFlowPrompt(scene) {
+  return scene.prompt || "";
 }
 
 function isFlowProjectUrl(value) {
@@ -357,8 +345,8 @@ export default function ContentStudio({ email }) {
       if (!navigator.clipboard?.writeText) {
         throw new Error("Clipboard access is unavailable. Use the prompt below and copy it manually.");
       }
-      await navigator.clipboard.writeText(buildFlowPrompt(story, scene));
-      setNotice("Scene prompt copied. Switch to Flow and press Ctrl+V in its prompt field.");
+      await navigator.clipboard.writeText(getFlowPrompt(scene));
+      setNotice("Only this scene’s Prompt and notes text was copied. Switch to Flow and press Ctrl+V in its prompt field.");
       setError("");
     } catch (copyError) {
       setError(`${copyError.message || "Clipboard access failed."} Expand “View Flow prompt” below to copy it manually.`);
@@ -373,7 +361,7 @@ export default function ContentStudio({ email }) {
       return;
     }
 
-    const promptCopy = navigator.clipboard?.writeText(buildFlowPrompt(story, scene))
+    const promptCopy = navigator.clipboard?.writeText(getFlowPrompt(scene))
       .then(() => true)
       .catch(() => false) || Promise.resolve(false);
     const flowWindow = window.open("about:blank", "_blank");
@@ -985,18 +973,18 @@ export default function ContentStudio({ email }) {
                     </div>
                   )}
                   <div className="content-chatgpt-actions">
-                    <button className="secondary-button" type="button" onClick={() => copyScenePrompt(scene)} disabled={saving}>
-                      Copy Flow prompt
+                    <button className="secondary-button" type="button" onClick={() => copyScenePrompt(scene)} disabled={saving || !scene.prompt}>
+                      Copy scene prompt
                     </button>
                     <button className="secondary-button" type="button" onClick={() => launchFlow(scene)} disabled={saving}>
                       Open scene in Flow ↗
                     </button>
-                    <span>Flow does not accept automatic cross-site pasting. Copy the prompt, open Flow, and paste with Ctrl+V.</span>
+                    <span>Only this scene’s Prompt and notes text is copied. Open Flow and paste it with Ctrl+V.</span>
                   </div>
                   <details className="content-flow-prompt-details">
                     <summary>View Flow prompt for manual copying</summary>
                     <textarea
-                      value={buildFlowPrompt(story, scene)}
+                      value={getFlowPrompt(scene)}
                       readOnly
                       rows={7}
                       onFocus={(event) => event.currentTarget.select()}
