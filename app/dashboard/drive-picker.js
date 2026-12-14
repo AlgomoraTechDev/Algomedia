@@ -40,6 +40,7 @@ export default function DrivePicker({
   folderName,
   folderEndpoint,
   onFolderSaved,
+  onFolderSelected,
 }) {
   const [pickerReady, setPickerReady] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -107,6 +108,13 @@ export default function DrivePicker({
 
           setLoading(true);
           try {
+            if (onFolderSelected) {
+              await onFolderSelected({
+                folderId: folder.id,
+                folderName: folder.name || folder.title || "Google Drive folder",
+              });
+              return;
+            }
             const response = await fetch(
               folderEndpoint || `/api/instagram/accounts/${encodeURIComponent(accountId)}/folder`,
               {
@@ -168,8 +176,8 @@ export default function DrivePicker({
         {loading
           ? "Loading folder picker..."
           : folderName
-            ? "Change Drive folder"
-            : "Choose Drive folder"}
+            ? onFolderSelected ? "Change folder" : "Change Drive folder"
+            : onFolderSelected ? "Choose folder" : "Choose Drive folder"}
       </button>
     </div>
   );

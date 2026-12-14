@@ -6,6 +6,7 @@ import { loadPickerScript } from "./drive-picker";
 const DEFAULT_PICKER_MIME_TYPES = "image/jpeg,video/mp4,video/quicktime";
 const VIDEO_PICKER_MIME_TYPES = "video/mp4,video/quicktime";
 const IMAGE_PICKER_MIME_TYPES = "image/jpeg,image/png,image/webp";
+const TEXT_PICKER_MIME_TYPES = "text/plain,text/csv,text/markdown";
 
 export default function DriveMediaPicker({
   onSelected,
@@ -13,6 +14,7 @@ export default function DriveMediaPicker({
   multiple = true,
   videoOnly = false,
   imageOnly = false,
+  textOnly = false,
 }) {
   const [pickerReady, setPickerReady] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -71,7 +73,9 @@ export default function DriveMediaPicker({
             ? VIDEO_PICKER_MIME_TYPES
             : imageOnly
               ? IMAGE_PICKER_MIME_TYPES
-              : DEFAULT_PICKER_MIME_TYPES,
+                : textOnly
+                  ? TEXT_PICKER_MIME_TYPES
+                  : DEFAULT_PICKER_MIME_TYPES,
         );
 
       const pickerBuilder = new window.google.picker.PickerBuilder()
@@ -122,7 +126,9 @@ export default function DriveMediaPicker({
           ? "Choose one MP4 or MOV video for this YouTube post."
           : imageOnly
             ? "Choose one JPEG, PNG, or WebP character reference image."
-          : "JPEG photos and MP4/MOV videos; select up to 10 for a carousel."}
+            : textOnly
+              ? "Choose one plain-text, CSV, or Markdown file containing five HTTPS links, one per line."
+              : "JPEG photos and MP4/MOV videos; select up to 10 for a carousel."}
       </p>
     </div>
   );

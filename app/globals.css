@@ -3800,6 +3800,161 @@ body {
   line-height: 1.5;
 }
 
+.products-studio-page .products-calendar-panel {
+  min-height: 540px;
+}
+
+.products-calendar-grid {
+  height: auto !important;
+}
+
+.products-calendar-day {
+  overflow: auto;
+}
+
+.products-calendar-event {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid #495268;
+  border-radius: 6px;
+  background: #282f40;
+  color: #f3f5fa;
+  cursor: pointer;
+  text-align: left;
+}
+
+.products-calendar-event:hover {
+  border-color: #9c8bff;
+  background: #353c52;
+}
+
+.products-calendar-event strong,
+.products-calendar-event span {
+  overflow: hidden;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.products-calendar-event span {
+  color: #c2c8d6;
+}
+
+.products-render-status,
+.products-file-label,
+.products-link-note {
+  color: #747b75;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.products-setup-note {
+  width: min(100%, 1280px);
+  margin: -10px auto 16px;
+  color: #747b75;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.products-setup-note code {
+  color: #355d45;
+}
+
+.products-editor-layout {
+  align-items: start;
+}
+
+.products-list {
+  max-height: 78dvh;
+}
+
+.products-editor {
+  gap: 14px;
+}
+
+.products-input-card,
+.products-schedule-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e5e9e3;
+  border-radius: 10px;
+  background: #fafbf9;
+}
+
+.products-input-card .content-scenes-heading,
+.products-schedule-card .content-scenes-heading {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.products-numbered-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 23px;
+  color: #424a44;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.products-links-list li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.products-links-list a {
+  color: #355d45;
+}
+
+.products-render-button {
+  min-height: 44px;
+}
+
+.products-schedule-form {
+  display: grid;
+  gap: 12px;
+}
+
+.products-schedule-form .content-field select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #dfe3dd;
+  border-radius: 8px;
+  background: #fff;
+  color: #202521;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.products-schedule-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.products-scheduled-list {
+  padding-top: 10px;
+  border-top: 1px solid #e5e9e3;
+}
+
+.products-scheduled-list h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.products-scheduled-list p {
+  margin: 4px 0;
+  color: #747b75;
+  font-size: 11px;
+}
+
 @media (max-width: 740px) {
   .content-studio-page .content-workspace-heading {
     align-items: flex-start;
@@ -3849,6 +4004,18 @@ body {
   .content-editor-actions {
     flex-direction: column-reverse;
     align-items: stretch;
+  }
+
+  .products-schedule-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .products-calendar-day {
+    padding: 5px;
+  }
+
+  .products-calendar-event {
+    padding: 3px;
   }
 }
 
