@@ -8,7 +8,16 @@ import { YOUTUBE_CATEGORIES, parseYouTubeTags } from "../../lib/youtube-metadata
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function blankStory() {
-  return { version: 2, title: "", summary: "", targets: [], scenes: [] };
+  return {
+    version: 3,
+    title: "",
+    summary: "",
+    flowProjectUrl: "",
+    chatGptUrl: "",
+    characters: [],
+    targets: [],
+    scenes: [],
+  };
 }
 
 function dateKey(value) {
@@ -44,16 +53,44 @@ function shiftMonth(month, offset) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-function toChatGptUrl(story, scene) {
-  const prompt = [
-    "Help me develop this video story for social media.",
+function buildFlowPrompt(story, scene) {
+  const characters = (scene.characterIds || [])
+    .map((id) => story.characters.find((character) => character.id === id))
+    .filter(Boolean)
+    .map((character) => `- ${character.name}: ${character.description || "Use the attached reference image to maintain this character's appearance."}`)
+    .join("\n");
+  return [
     `Story: ${story.title || "(untitled)"}`,
-    `Outline: ${story.summary || "(not written yet)"}`,
-    scene ? `Scene: ${scene.title}` : "",
-    scene ? `Current scene prompt: ${scene.prompt || "(not written yet)"}` : "",
-    "Return a polished, detailed scene prompt and practical visual direction.",
-  ].filter(Boolean).join("\n");
-  return `https://chatgpt.com/?q=${encodeURIComponent(prompt)}`;
+    `Story outline: ${story.summary || "(no outline provided)"}`,
+    `Scene: ${scene.title}`,
+    `Scene prompt: ${scene.prompt || "(write the scene prompt in Algomedia first)"}`,
+    characters ? `Character references:\n${characters}` : "",
+    "Use the attached character reference images to keep character appearance consistent.",
+  ].filter(Boolean).join("\n\n");
+}
+
+function isFlowProjectUrl(value) {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      ["labs.google", "flow.google.com"].includes(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function isChatGptUrl(value) {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      ["chatgpt.com", "chat.openai.com"].includes(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 function normalizeOpenedStory(value) {
@@ -61,11 +98,18 @@ function normalizeOpenedStory(value) {
     version: value.version || 1,
     title: value.title || "",
     summary: value.summary || "",
+    flowProjectUrl: value.flowProjectUrl || "",
+    chatGptUrl: value.chatGptUrl || "",
+    characters: (value.characters || []).map((character) => ({
+      ...character,
+      image: character.image || null,
+    })),
     targets: value.targets || [],
     scenes: (value.scenes || []).map((scene) => ({
       ...scene,
       id: scene.id || crypto.randomUUID(),
       planningDate: scene.planningDate || "",
+      characterIds: scene.characterIds || [],
       mediaItems: scene.mediaItems || [],
     })),
   };
@@ -88,6 +132,7 @@ export default function ContentStudio({ email }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [flowUrlPromptSceneId, setFlowUrlPromptSceneId] = useState("");
 
   const dirty = useMemo(
     () => JSON.stringify(story) !== JSON.stringify(savedStory),
@@ -164,6 +209,7 @@ export default function ContentStudio({ email }) {
     setStory(blankStory());
     setSavedStory(blankStory());
     setSelectedStoryId("");
+    setFlowUrlPromptSceneId("");
     setError("");
     setNotice("");
     setMode("editor");
@@ -179,11 +225,12 @@ export default function ContentStudio({ email }) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not open this story.");
       const opened = normalizeOpenedStory(result.story);
-      const editable = { ...opened, version: 2 };
+      const editable = { ...opened, version: 3 };
       setFileId(result.id);
       setStory(editable);
-      setSavedStory(opened);
+      setSavedStory(editable);
       setSelectedStoryId(result.id);
+      setFlowUrlPromptSceneId("");
       setMode("editor");
     } catch (openError) {
       setError(openError.message);
@@ -192,43 +239,151 @@ export default function ContentStudio({ email }) {
     }
   }
 
+  async function persistStory(nextStory) {
+    if (!nextStory.title.trim()) throw new Error("Add a story name before saving.");
+    const response = await fetch(
+      fileId ? `/api/content/${encodeURIComponent(fileId)}` : "/api/content",
+      {
+        method: fileId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nextStory),
+      },
+    );
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not save this story.");
+    const saved = normalizeOpenedStory(result.story);
+    setFileId(result.file.id);
+    setStory(saved);
+    setSavedStory(saved);
+    setSelectedStoryId(result.file.id);
+    setFiles((current) => [
+      {
+        ...result.file,
+        milestones: saved.scenes.map((scene) => ({
+          title: scene.title,
+          planningDate: scene.planningDate,
+          promptReadyAt: scene.promptReadyAt,
+          generatedAt: scene.generatedAt,
+        })),
+      },
+      ...current.filter((file) => file.id !== result.file.id),
+    ]);
+    return saved;
+  }
+
   async function saveStory(event) {
     event.preventDefault();
-    if (!story.title.trim()) return;
     setSaving(true);
     setError("");
     setNotice("");
     try {
-      const response = await fetch(
-        fileId ? `/api/content/${encodeURIComponent(fileId)}` : "/api/content",
-        {
-          method: fileId ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(story),
-        },
-      );
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not save this story.");
-      const saved = normalizeOpenedStory(result.story);
-      setFileId(result.file.id);
-      setStory(saved);
-      setSavedStory(saved);
-      setSelectedStoryId(result.file.id);
-      setFiles((current) => [
-        {
-          ...result.file,
-          milestones: saved.scenes.map((scene) => ({
-            title: scene.title,
-            planningDate: scene.planningDate,
-            promptReadyAt: scene.promptReadyAt,
-            generatedAt: scene.generatedAt,
-          })),
-        },
-        ...current.filter((file) => file.id !== result.file.id),
-      ]);
+      await persistStory(story);
       setNotice("Story saved to your Google Drive.");
     } catch (saveError) {
       setError(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function addCharacter() {
+    setStory((current) => {
+      if (current.characters.length >= 30) return current;
+      return {
+        ...current,
+        characters: [
+          ...current.characters,
+          {
+            id: crypto.randomUUID(),
+            name: `Character ${current.characters.length + 1}`,
+            description: "",
+            image: null,
+          },
+        ],
+      };
+    });
+  }
+
+  function updateCharacter(characterId, changes) {
+    setStory((current) => ({
+      ...current,
+      characters: current.characters.map((character) =>
+        character.id === characterId ? { ...character, ...changes } : character,
+      ),
+    }));
+  }
+
+  function removeCharacter(characterId) {
+    setStory((current) => ({
+      ...current,
+      characters: current.characters.filter((character) => character.id !== characterId),
+      scenes: current.scenes.map((scene) => ({
+        ...scene,
+        characterIds: (scene.characterIds || []).filter((id) => id !== characterId),
+      })),
+    }));
+  }
+
+  async function copyCharacterImage(character) {
+    if (!character.image?.driveFileId) return;
+    try {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+        throw new Error("Image clipboard access is not available in this browser.");
+      }
+      const response = await fetch(`/api/content/media/${encodeURIComponent(character.image.driveFileId)}?original=1`);
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error || "Could not load this character image.");
+      }
+      const bitmap = await createImageBitmap(await response.blob());
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const png = await new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not prepare the character image.")), "image/png");
+      });
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      setNotice(`${character.name}'s reference image copied. Paste it into Flow.`);
+      setError("");
+    } catch (copyError) {
+      setError(copyError.message);
+    }
+  }
+
+  async function launchFlow(scene) {
+    const flowUrl = story.flowProjectUrl.trim();
+    if (!isFlowProjectUrl(flowUrl)) {
+      setFlowUrlPromptSceneId(scene.id);
+      setError("");
+      return;
+    }
+
+    const flowWindow = window.open("about:blank", "_blank");
+    if (!flowWindow) {
+      setError("Allow pop-ups for Algomedia to open your Flow project.");
+      return;
+    }
+    flowWindow.opener = null;
+    const promptCopy = navigator.clipboard?.writeText(buildFlowPrompt(story, scene))
+      .then(() => true)
+      .catch(() => false) || Promise.resolve(false);
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await persistStory(story);
+      flowWindow.location.replace(saved.flowProjectUrl);
+      setFlowUrlPromptSceneId("");
+      const copied = await promptCopy;
+      setNotice(copied
+        ? "Flow opened. The scene prompt is copied; paste it into Flow. Copy any character reference image below and paste it there too."
+        : "Flow opened. Copy the scene prompt and any character reference images from this page into Flow.");
+    } catch (launchError) {
+      flowWindow.close();
+      setError(launchError.message);
     } finally {
       setSaving(false);
     }
@@ -248,6 +403,7 @@ export default function ContentStudio({ email }) {
       setStory(blankStory());
       setSavedStory(blankStory());
       setSelectedStoryId("");
+      setFlowUrlPromptSceneId("");
       setMode("calendar");
       setNotice("Story deleted from your Google Drive.");
     } catch (deleteError) {
@@ -276,6 +432,7 @@ export default function ContentStudio({ email }) {
           title: `Scene ${current.scenes.length + 1}`,
           prompt: "",
           planningDate: "",
+          characterIds: [],
           mediaItems: [],
           youtubeTitleOverrides: {},
         },
@@ -611,10 +768,105 @@ export default function ContentStudio({ email }) {
             Story outline
             <textarea value={story.summary} maxLength={10000} rows={4} onChange={(event) => setStory((current) => ({ ...current, summary: event.target.value }))} placeholder="What happens in this story? Add the key idea, setting, or narrative." />
           </label>
+          <label className="content-field">
+            Google Flow project URL
+            <input
+              type="url"
+              value={story.flowProjectUrl}
+              onChange={(event) => setStory((current) => ({ ...current, flowProjectUrl: event.target.value }))}
+              placeholder="https://labs.google/fx/tools/flow/…"
+            />
+            <small>Saved with this story. Scene buttons open this project; Algomedia copies the scene prompt for you to paste into Flow.</small>
+          </label>
           <div className="content-chatgpt-actions">
-            <a className="secondary-button" href={toChatGptUrl(story)} target="_blank" rel="noreferrer">Open ChatGPT with story prompt ↗</a>
-            <span>Opens a new tab with your story outline prefilled.</span>
+            <label className="content-field">
+              Saved ChatGPT conversation URL
+              <input
+                type="url"
+                value={story.chatGptUrl}
+                onChange={(event) => setStory((current) => ({ ...current, chatGptUrl: event.target.value }))}
+                placeholder="Paste the ChatGPT conversation URL"
+              />
+              {story.chatGptUrl && !isChatGptUrl(story.chatGptUrl) && (
+                <small>Enter a secure chatgpt.com or chat.openai.com conversation URL.</small>
+              )}
+            </label>
+            {isChatGptUrl(story.chatGptUrl) && (
+              <a className="secondary-button" href={story.chatGptUrl} target="_blank" rel="noreferrer">Open saved ChatGPT conversation ↗</a>
+            )}
           </div>
+          <section className="content-characters-section">
+            <div className="content-scenes-heading">
+              <div>
+                <h3>Story characters</h3>
+                <p>Save character descriptions and Drive reference images, then select them for each scene.</p>
+              </div>
+              <button className="secondary-button content-add-scene" type="button" onClick={addCharacter} disabled={story.characters.length >= 30}>
+                + Add character
+              </button>
+            </div>
+            {!story.characters.length ? (
+              <div className="content-no-scenes">No characters yet. Add a character to reuse their reference image across scenes.</div>
+            ) : (
+              <div className="content-character-list">
+                {story.characters.map((character, index) => (
+                  <article className="content-character-card" key={character.id}>
+                    <div className="content-scene-card-heading">
+                      <span>CHARACTER {String(index + 1).padStart(2, "0")}</span>
+                      <button className="text-button remove-post-button" type="button" onClick={() => removeCharacter(character.id)} disabled={saving}>Remove</button>
+                    </div>
+                    <label className="content-field">
+                      Character name
+                      <input
+                        value={character.name}
+                        maxLength={120}
+                        onChange={(event) => updateCharacter(character.id, { name: event.target.value })}
+                        required
+                      />
+                    </label>
+                    <label className="content-field">
+                      Character description
+                      <textarea
+                        value={character.description}
+                        maxLength={2000}
+                        rows={3}
+                        onChange={(event) => updateCharacter(character.id, { description: event.target.value })}
+                        placeholder="Appearance, clothing, personality, and visual details to keep consistent."
+                      />
+                    </label>
+                    {character.image && (
+                      <div className="content-character-image">
+                        <img
+                          src={`/api/content/media/${encodeURIComponent(character.image.driveFileId)}`}
+                          alt={`${character.name} reference`}
+                        />
+                        <div>
+                          <strong>{character.image.name}</strong>
+                          <div className="content-character-image-actions">
+                            <button className="secondary-button" type="button" onClick={() => copyCharacterImage(character)} disabled={saving}>Copy image for Flow</button>
+                            <button className="text-button" type="button" onClick={() => updateCharacter(character.id, { image: null })} disabled={saving}>Remove image</button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    <DriveMediaPicker
+                      onSelected={(items) => {
+                        const image = items.find((item) => item.mimeType.startsWith("image/"));
+                        if (!image) {
+                          setError("Choose an image file for the character reference.");
+                          return;
+                        }
+                        updateCharacter(character.id, { image });
+                      }}
+                      disabled={saving}
+                      multiple={false}
+                      imageOnly
+                    />
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
 
           <section className="content-targets-section">
             <div className="content-scenes-heading">
@@ -673,9 +925,76 @@ export default function ContentStudio({ email }) {
                     <textarea value={scene.prompt} maxLength={10000} rows={5} onChange={(event) => updateScene(index, { prompt: event.target.value })} placeholder="Write the scene prompt, visual details, dialogue, or instructions." />
                   </label>
                   <div className="content-chatgpt-actions">
-                    <a className="secondary-button" href={toChatGptUrl(story, scene)} target="_blank" rel="noreferrer">Open ChatGPT for this scene ↗</a>
                     <span>{scene.mediaItems?.length || 0} attached Drive file(s){scene.generatedAt ? " · video generated" : ""}</span>
                   </div>
+                  {!!story.characters.length && (
+                    <fieldset className="content-scene-character-picker">
+                      <legend>Characters in this scene</legend>
+                      {story.characters.map((character) => (
+                        <label key={character.id}>
+                          <input
+                            type="checkbox"
+                            checked={(scene.characterIds || []).includes(character.id)}
+                            onChange={(event) => updateScene(index, {
+                              characterIds: event.target.checked
+                                ? [...new Set([...(scene.characterIds || []), character.id])]
+                                : (scene.characterIds || []).filter((id) => id !== character.id),
+                            })}
+                          />
+                          {character.image && (
+                            <img
+                              src={`/api/content/media/${encodeURIComponent(character.image.driveFileId)}`}
+                              alt=""
+                            />
+                          )}
+                          <span>{character.name}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
+                  {scene.characterIds?.length > 0 && (
+                    <div className="content-flow-references">
+                      {story.characters
+                        .filter((character) => scene.characterIds.includes(character.id) && character.image)
+                        .map((character) => (
+                          <button
+                            className="content-flow-reference"
+                            type="button"
+                            key={character.id}
+                            onClick={() => copyCharacterImage(character)}
+                            disabled={saving}
+                            title={`Copy ${character.name}'s reference image to paste into Flow`}
+                          >
+                            <img src={`/api/content/media/${encodeURIComponent(character.image.driveFileId)}`} alt="" />
+                            <span>Copy {character.name} image</span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                  <div className="content-chatgpt-actions">
+                    <button className="secondary-button" type="button" onClick={() => launchFlow(scene)} disabled={saving}>
+                      Open scene in Flow ↗
+                    </button>
+                    <span>Copies this scene prompt. Paste it and any copied character references into the Flow project.</span>
+                  </div>
+                  {flowUrlPromptSceneId === scene.id && (
+                    <div className="content-flow-url-prompt">
+                      <p>Enter the Google Flow project URL to save it with this story and open it.</p>
+                      <label className="content-field">
+                        Flow project URL
+                        <input
+                          type="url"
+                          value={story.flowProjectUrl}
+                          onChange={(event) => setStory((current) => ({ ...current, flowProjectUrl: event.target.value }))}
+                          placeholder="https://labs.google/fx/tools/flow/…"
+                          required
+                        />
+                      </label>
+                      <button className="primary-button content-save-button" type="button" onClick={() => launchFlow(scene)} disabled={saving || !isFlowProjectUrl(story.flowProjectUrl)}>
+                        Save URL and open Flow
+                      </button>
+                    </div>
+                  )}
                   <DriveMediaPicker
                     onSelected={(items) => {
                       if (items.length > 10) {

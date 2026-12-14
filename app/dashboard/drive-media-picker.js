@@ -5,8 +5,15 @@ import { loadPickerScript } from "./drive-picker";
 
 const DEFAULT_PICKER_MIME_TYPES = "image/jpeg,video/mp4,video/quicktime";
 const VIDEO_PICKER_MIME_TYPES = "video/mp4,video/quicktime";
+const IMAGE_PICKER_MIME_TYPES = "image/jpeg,image/png,image/webp";
 
-export default function DriveMediaPicker({ onSelected, disabled, multiple = true, videoOnly = false }) {
+export default function DriveMediaPicker({
+  onSelected,
+  disabled,
+  multiple = true,
+  videoOnly = false,
+  imageOnly = false,
+}) {
   const [pickerReady, setPickerReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -59,7 +66,13 @@ export default function DriveMediaPicker({ onSelected, disabled, multiple = true
       );
       mediaView
         .setIncludeFolders(false)
-        .setMimeTypes(videoOnly ? VIDEO_PICKER_MIME_TYPES : DEFAULT_PICKER_MIME_TYPES);
+        .setMimeTypes(
+          videoOnly
+            ? VIDEO_PICKER_MIME_TYPES
+            : imageOnly
+              ? IMAGE_PICKER_MIME_TYPES
+              : DEFAULT_PICKER_MIME_TYPES,
+        );
 
       const pickerBuilder = new window.google.picker.PickerBuilder()
         .setDeveloperKey(apiKey)
@@ -107,6 +120,8 @@ export default function DriveMediaPicker({ onSelected, disabled, multiple = true
       <p className="setup-hint">
         {videoOnly
           ? "Choose one MP4 or MOV video for this YouTube post."
+          : imageOnly
+            ? "Choose one JPEG, PNG, or WebP character reference image."
           : "JPEG photos and MP4/MOV videos; select up to 10 for a carousel."}
       </p>
     </div>

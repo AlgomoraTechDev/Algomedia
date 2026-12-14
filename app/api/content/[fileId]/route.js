@@ -4,6 +4,7 @@ import {
   deleteContentStory,
   getContentStory,
   updateContentStory,
+  verifyContentCharacterImages,
 } from "../../../../lib/google/drive-content";
 import { getDriveAccessToken } from "../../../../lib/google/drive";
 import {
@@ -48,6 +49,7 @@ export async function PATCH(request, context) {
       return NextResponse.json({ error: "One or more selected social accounts are no longer connected to your profile." }, { status: 400 });
     }
     const token = await getDriveAccessToken(user.id);
+    await verifyContentCharacterImages(token, body.characters || []);
     const existing = await getContentStory(token, fileId);
     const savedStory = normalizeContentStory(body, existing.story);
     const file = await updateContentStory(token, fileId, savedStory);
@@ -102,6 +104,9 @@ function driveFailure(error, message) {
   }
   if (error.message?.includes("Connect Google Drive")) {
     return NextResponse.json({ error: "Connect Google Drive to use Content Studio." }, { status: 409 });
+  }
+  if (error.status === 400) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
   }
   return NextResponse.json(
     { error: error.message || message },

@@ -3,6 +3,7 @@ import { getCurrentUser } from "../../../lib/auth/server";
 import {
   createContentStory,
   listContentStories,
+  verifyContentCharacterImages,
 } from "../../../lib/google/drive-content";
 import { getDriveAccessToken } from "../../../lib/google/drive";
 import {
@@ -72,6 +73,7 @@ export async function POST(request) {
       return NextResponse.json({ error: "One or more selected social accounts are no longer connected to your profile." }, { status: 400 });
     }
     const token = await getDriveAccessToken(user.id);
+    await verifyContentCharacterImages(token, body.characters || []);
     const story = normalizeContentStory(body);
     const file = await createContentStory(token, story);
     return NextResponse.json({ file, story }, { status: 201 });
@@ -107,6 +109,9 @@ function driveFailure(error, message) {
   }
   if (error.message?.includes("Connect Google Drive")) {
     return NextResponse.json({ error: "Connect Google Drive to use Content Studio." }, { status: 409 });
+  }
+  if (error.status === 400) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
   }
   return NextResponse.json(
     { error: error.message || message },
